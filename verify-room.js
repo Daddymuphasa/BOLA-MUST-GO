@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import WebSocket from 'ws'
+const address='ws://127.0.0.1:'+(process.env.PORT||3000)
+const host=new WebSocket(address),guest=new WebSocket(address)
+const send=(c,kind,fields={})=>c.send(JSON.stringify({kind,...fields}))
+function until(c,check){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Room timed out')),10000)
+    const read=data=>{
+      const m=JSON.parse(data)
+      if(check(m)){clearTimeout(timer);c.off('message',read);resolve(m)}
+    }
+    c.on('message',read)
+  })
+}
+try{
+  await Promise.all([host,guest].map(c=>new Promise(resolve=>c.once('open',resolve))))
+  send(host,'create')
+  const {code}=await until(host,m=>m.kind==='lobby')
+  send(guest,'join',{code})
+  const lobby=await until(host,m=>m.ids?.length===2)
+  assert.equal(lobby.host,true)
+  send(host,'start')
+  await until(host,m=>m.s?.t>0)
+  send(host,'act',{key:'throw'});send(guest,'act',{key:'throw'})
+  const frames=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.cash===6)))
+  assert.deepEqual(frames[0].s.players,frames[1].s.players)
+  await until(host,m=>m.s?.players[0].item==='Egg')
+  send(host,'act',{key:'right'})
+  await until(host,m=>m.s?.players[0].x===1)
+  send(host,'act',{key:'throw'})
+  const grabs=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.snatched===2)))
+  for(const frame of grabs){
+    assert.equal(frame.s.cash,10)
+    assert.equal(frame.s.drops.at(-1).caught,true)
+  }
+  console.log('Both players saw the same hits, off-lane grab and net team total.')
+}finally{guest.close();host.close()}

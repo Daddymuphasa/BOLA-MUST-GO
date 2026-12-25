@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Bola Must Go! • Lagos Street Chase</title><link rel="stylesheet" href="style.css"><link rel="icon" href="data:,"></head>
+<body>
+<svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="play" viewBox="0 0 24 24"><path d="M5 3Q5 1 7 2L22 11Q23 12 22 13L7 22Q5 23 5 21Z"/></symbol>
+<symbol id="people" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><circle cx="4" cy="9" r="3"/><circle cx="20" cy="9" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2M0 19v-2q0-5 7-4-4 3-3.5 6M24 19v-2q0-5-7-4 4 3 3.5 6"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="silent" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="2.4" d="m16 9 6 6m0-6-6 6"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path d="M5 2h14v2h5q0 9-7 9-1 2-4 3v3h5v3H6v-3h5v-3q-3-1-4-3-7 0-7-9h5zm0 4H2q.5 4 4 5zm14 0-1 5q3.5-1 4-5z" fill-rule="evenodd"/></symbol>
+</defs></svg>
+<main id="home">
+<header><div class="city"><i></i>LAGOS, NIGERIA</div><button id="crew">Cast</button><button id="audio" aria-label="Toggle sound"><svg><use href="#sound"/></svg></button><button id="help" aria-label="How to play">?</button></header>
+<section class="hero">
+<h1><span>BOLA</span><span>MUST GO!</span></h1>
+<p>Chase the thief. Get our money back!</p>
+<div class="actions">
+<button class="primary" id="solo"><svg><use href="#play"/></svg>Play Solo</button>
+<button class="green" id="multi"><svg><use href="#people"/></svg>Multiplayer</button>
+</div></section>
+<footer><svg><use href="#cup"/></svg>Personal best <strong id="best">₦0</strong></footer>
+</main>
+<section id="viewer" hidden>
+  <button id="back">‹ Menu</button>
+  <div class="carousel">
+    <button id="prev" aria-label="Previous character">‹</button>
+    <div><small id="role"></small><h2 id="actorName"></h2></div>
+    <button id="next" aria-label="Next character">›</button>
+  </div>
+  <div class="viewerActions"><p>Drag to rotate</p><div class="viewerButtons"><button id="demo">Test egg</button><button id="pick" class="primary">Choose runner</button></div></div>
+</section>
+<section id="hud" hidden>
+<div class="bar"><div><small id="label">Recovered</small><b id="money"></b><progress id="cash"></progress></div><div><small>Getaway</small><b id="dist"></b><progress id="track"></progress></div><button id="pause" aria-label="Pause">Ⅱ</button></div>
+<div id="call"></div><div id="toast"></div>
+<div class="controls"><button id="left" aria-label="Left">◀</button><button id="right" aria-label="Right">▶</button><button id="jump">Jump</button><button id="throw" class="primary">Spit</button></div>
+<div id="hint">← → MOVE　 ↑ JUMP　 SPACE THROW</div></section>
+<div id="burst" hidden aria-hidden="true"><em></em><span></span></div>
+<dialog id="panel"><div id="inside"></div></dialog>
+<script type="module" src="game.js"></script></body></html>

@@ -1,0 +1,131 @@
+import {power,grabTime} from './sim.js'
+
+// Render a small bank once on the first input. The transients play locally
+// even when several players land hits in the same server frame.
+const cues={
+  Egg:['SPLAT!','#ffcf17'], Bottle:['KRAASH!','#37eeb6'],
+  Stone:['KONK!','#ff8d31'], Stick:['WHACK!','#ffd22d'],
+  Brick:['KABOOM!','#ff463c'], Spit:['PTUI!','#54d9ff']
+}
+export function foley(type,rate=32000){
+  const out=new Float32Array(Math.round(rate*.63))
+  let seed=2981
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+  function tone(start,freq,end,len,amp){
+    let phase=0
+    for(let i=0,k=Math.floor(rate*start);i<rate*len&&k<out.length;i++,k++){
+      const u=i/(rate*len)
+      phase+=Math.PI*2*(end+(freq-end)*(1-u)**3)/rate
+      out[k]+=amp*Math.sin(phase)*Math.min(1,i/14)*Math.exp(-5*u)
+    }
+  }
+  function noise(start,len,amp,cut,low=120){
+    let a=0,b=0
+    const h=1-Math.exp(-6.283*cut/rate),l=1-Math.exp(-6.283*low/rate)
+    for(let i=0,k=Math.floor(rate*start);i<rate*len&&k<out.length;i++,k++){
+      a+=h*(2*rand()-1-a);b+=l*(a-b)
+      out[k]+=amp*(a-b)*Math.min(1,i/12)*Math.exp(-5*i/(rate*len))
+    }
+  }
+  switch(type){
+    case 'Egg':
+      noise(0,.068,.73,11000,1500);tone(.007,288,62,.23,.64)
+      noise(.012,.28,1.3,2100)
+      for(let j=0;j<18;j++)tone(.018+rand()*.16,510+rand()*1200,164,.064,.175)
+      break
+    case 'Bottle':
+      tone(0,395,118,.13,.67);noise(0,.21,.65,14000,1800)
+      for(let j=0;j<26;j++){
+        const f=1250+rand()*4550,t=.012+rand()**2*.31
+        tone(t,f,f*.985,.12+rand()*.16,.17*(1-t*2));noise(t,.027,.19,12400,2400)
+      }
+      break
+    case 'Stone':
+      noise(0,.096,.93,6900);tone(0,480,215,.15,.68)
+      for(const f of [627,981,1538])tone(.005,f,f*.93,.129,.19)
+      tone(.09,460,380,.097,.14);noise(.09,.06,.24,4200)
+      break
+    case 'Stick':
+      noise(0,.06,.95,12500,900);tone(0,388,328,.19,.63)
+      tone(0,878,818,.145,.32);tone(.014,170,114,.117,.52)
+      noise(.046,.103,.38,4200);tone(.048,475,363,.13,.17)
+      break
+    case 'Brick':
+      noise(0,.14,.95,7200);tone(0,244,56,.48,.88);tone(.016,137,90,.32,.44)
+      noise(.013,.48,1.65,780)
+      for(let j=0;j<12;j++)noise(.06+rand()*.21,.086,.36,3600)
+      break
+    case 'Spit':
+      noise(0,.089,.37,9200,3200);tone(.014,1270,326,.091,.47)
+      noise(.051,.128,.85,3600)
+      for(let j=0;j<7;j++)tone(.047+rand()*.047,380+rand()*450,182,.07,.17)
+      break
+    case 'Snatch':
+      for(const t of [0,.054,.092])noise(t,.095,.34,8400,1700)
+      tone(.055,870,270,.109,.24)
+      break
+    default:throw new Error('Unrecognized impact')
+  }
+  for(let i=0;i<out.length;i++)out[i]=Math.tanh(out[i]*1.55)*Math.min(1,(out.length-i)/240)
+  return out
+}
+
+export function soundBank(ctx){
+  const bank={},bus=ctx.createGain(),active=new Set()
+  const limit=ctx.createDynamicsCompressor()
+  limit.threshold.value=-7;limit.ratio.value=8;limit.attack.value=.002;limit.release.value=.12
+  bus.connect(limit).connect(ctx.destination)
+  for(const type of [...Object.keys(power),'Snatch']){
+    const samples=foley(type)
+    bank[type]=ctx.createBuffer(1,samples.length,32000)
+    bank[type].copyToChannel(samples,0)
+  }
+  fetch('/reaction.wav').then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
+    .then(clip=>bank.voice=clip).catch(e=>console.warn('Reaction could not load',e))
+  let voiceAt=-1,previousHit=-1
+  function play(key,volume,delay=0){
+    if(!bank[key])return
+    const src=ctx.createBufferSource(),gain=ctx.createGain()
+    gain.gain.value=volume;src.buffer=bank[key]
+    src.connect(gain).connect(bus);active.add(src);src.onended=()=>active.delete(src)
+    src.start(ctx.currentTime+delay)
+  }
+  return {
+    hit(type){
+      const now=ctx.currentTime
+      play(type,(now-previousHit<.07?.19:.4)*(type==='Spit'?.8:1))
+      previousHit=now
+      if(now-voiceAt>.55&&bank.voice){play('voice',.78,.025);voiceAt=now}
+    },
+    grab(){play('Snatch',.55)},
+    stop(){for(const src of active)src.stop();voiceAt=previousHit=-1}
+  }
+}
+
+export function burst(el,hit,age,screen,preview=false){
+  if(!hit||age<0||age>1.17){el.hidden=true;return}
+  const [word,color]=cues[hit.type]
+  const grabbed=hit.caught&&age>=grabTime
+  const text=grabbed?'MINE!':word
+  const caption=grabbed?'Grabbed ₦'+hit.grab+',000':preview?hit.damage+' DMG':
+    hit.damage+' DMG  ·  +₦'+(hit.saved?hit.gross:hit.amount)+',000'
+  const token=hit.seq+text+caption
+  if(el.dataset.event!==token){
+    el.dataset.event=token
+    el.firstElementChild.textContent=text
+    el.lastElementChild.textContent=caption
+    el.style.setProperty('--flash',grabbed?'#61f293':color)
+  }
+  el.hidden=false
+  const t=grabbed?age-grabTime:age
+  const pop=1+.22*Math.sin(Math.min(1,t/.19)*Math.PI)
+  const scale=pop*(.89+hit.damage*.011)
+  const x=screen.x*innerWidth,y=screen.y*innerHeight
+  const w=el.offsetWidth,h=el.offsetHeight
+  const side=preview||x>innerWidth*.51?-1:1
+  const anchor=preview&&innerWidth<620?innerWidth*.5:x+side*(w*.64+innerWidth*(preview?.115:.032))
+  const dx=Math.max(w*.53,Math.min(innerWidth-w*.53,anchor))
+  const dy=preview&&innerWidth<620?innerHeight*.66:Math.max(Math.min(innerHeight*.23,126)+h*.21,y-h*.28-18*t)
+  el.style.opacity=Math.min(1,(1.17-age)*6)
+  el.style.transform='translate3d('+(dx-w/2)+'px,'+(dy-h/2)+'px,0) rotate('+(-side*9)+'deg) scale('+scale+')'
+}
