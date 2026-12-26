@@ -35,13 +35,14 @@ try{
   // The faster opening can deliver the egg before the initial throw cools down.
   await until(host,m=>m.s?.players[0].x===1&&m.s.players[0].cool===0)
   send(host,'act',{key:'throw'})
-  const grabs=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.snatched>0&&m.s.rice)))
+  const grabs=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.snatched>0)))
   for(const frame of grabs){
     assert.equal(frame.s.cash,6+frame.s.drops.at(-1).amount);assert.equal(frame.s.cash,grabs[0].s.cash)
     assert.equal(frame.s.drops.at(-1).caught,true)
   }
-  assert.ok(grabs[0].s.rice)
-  assert.deepEqual(grabs[0].s.rice,grabs[1].s.rice)
-  assert.equal(grabs[0].s.speed,grabs[1].s.speed)
+  // The cash animation can expire before the first rice attack.
+  const attacks=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.rice)))
+  assert.deepEqual(attacks[0].s.rice,attacks[1].s.rice)
+  assert.equal(attacks[0].s.speed,attacks[1].s.speed)
   console.log('Both players saw the same speed, rice attack, hits, off-lane grab and team total.')
 }finally{guest.close();host.close()}

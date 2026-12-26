@@ -2,6 +2,25 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {create,track,tick,act,power,chaseSpeed,drivingLane} from './sim.js'
 import {foley} from './effects.js'
+import {taunts,dialogue,boostSeconds} from './taunts.js'
+import {statSync} from 'node:fs'
+test('recorded challenges have timed captions and a single queued comeback',()=>{
+  for(const [index,q] of taunts.entries()){
+    assert.ok(statSync(new URL(q.file,import.meta.url)).size>0)
+    const talk={index,start:0,end:q.seconds}
+    assert.equal(q.captions[0][0],0)
+    const early=1+boostSeconds
+    for(const [at,line] of q.captions){
+      assert.ok(at<q.seconds)
+      assert.deepEqual(dialogue(talk,early,at),{file:q.file,offset:at,line})
+    }
+    assert.equal(dialogue(talk,0,talk.end).line,'')
+    assert.equal(dialogue(talk,early,talk.end).line,q.reply)
+    const late=talk.end+1
+    assert.equal(dialogue(talk,late+boostSeconds,late+.1).line,q.reply)
+    assert.equal(dialogue(talk,early,early).line,'')
+  }
+})
 test('all damage values and impact sounds are distinct and finite',()=>{
   assert.equal(new Set(Object.values(power)).size,6)
   const signals=[...Object.keys(power),'Rice','Bus','Fence'].map(type=>foley(type))
@@ -54,11 +73,11 @@ test('jump clears a barrier but not a bus',()=>{
 })
 test('speed ramps early and keeps rising beyond the former 20 m/s ceiling',()=>{
   assert.equal(chaseSpeed(0),11)
-  assert.ok(chaseSpeed(20)>11.6)
-  assert.ok(chaseSpeed(0,30)>17)
-  assert.ok(chaseSpeed(0,60)>21)
+  assert.ok(chaseSpeed(20)>11.4)
+  assert.ok(chaseSpeed(0,30)>16 && chaseSpeed(0,30)<17)
+  assert.ok(chaseSpeed(0,60)>19 && chaseSpeed(0,60)<21)
   assert.ok(chaseSpeed(0,120)>chaseSpeed(0,60))
-  assert.ok(chaseSpeed(400,60)>chaseSpeed(0,60)+6)
+  assert.ok(chaseSpeed(400,60)>chaseSpeed(0,60)+5)
   assert.ok(chaseSpeed(400)>16)
   assert.ok(chaseSpeed(1000)>20)
   for(const cash of [2000,10000,24000,100000]){
@@ -111,7 +130,7 @@ test('endless road follows cash milestones and stays bounded across 15 minutes',
 })
 test('point blank brick removes weakened escort and pays a bounty',()=>{
   const s=create([1]),p=s.players[0]
-  s.t=45;s.cash=60;s.level=3;s.ride=2;s.escort=1;s.armor=32;p.d=2.5;p.item='Brick'
+  s.t=45;s.cash=60;s.level=3;s.ride=2;s.escort=1;s.armor=1;p.d=2.5;p.item='Brick'
   act(s,p,'throw')
   for(let i=0;i<24;i++)tick(s,[])
   assert.equal(s.escort,0);assert.equal(s.cash,123);assert.equal(p.score,63)
@@ -141,11 +160,11 @@ test('no timed upgrades, every 20k increases speed and 20k unlocks a full keke',
   assert.equal(s.speed,chaseSpeed(19,s.t))
   b.item='Stone';act(s,b,'throw')
   for(let i=0;i<23;i++)tick(s,[])
-  assert.equal(s.ride,1);assert.equal(s.armor,10)
+  assert.equal(s.ride,1);assert.equal(s.armor,5)
   a.x=a.lane=1;s.boss=0
   act(s,a,'throw')
   for(let i=0;i<23;i++)tick(s,[])
-  assert.equal(s.armor,10)
+  assert.equal(s.armor,5)
 })
 test('every 20k is counted, including multiple thresholds in a single hit',()=>{
   const s=create([1]),p=s.players[0]
@@ -161,9 +180,9 @@ test('every 20k is counted, including multiple thresholds in a single hit',()=>{
   tick(s,[])
   assert.equal(s.cash,97)
   assert.equal(s.escort,1)
-  assert.equal(s.armor,8)
+  assert.equal(s.armor,4)
 })
-test('coordinated hits strip the escort, SUV and keke before reinforcements',()=>{
+test('five team hits dismount the entire convoy and the bounty cannot replace it',()=>{
   const s=create([1,2,3,4])
   s.t=0;s.cash=60;tick(s,[])
   assert.equal(s.escort,1)
@@ -176,16 +195,31 @@ test('coordinated hits strip the escort, SUV and keke before reinforcements',()=
     for(let j=0;j<36;j++)tick(s,[])
   }
   volley(4)
-  assert.equal(s.ride,1);assert.equal(s.escort,0);assert.equal(s.armor,10)
-  volley(4);volley(4);volley(1)
-  assert.equal(s.ride,1);assert.equal(s.armor,1)
+  assert.equal(s.ride,2);assert.equal(s.escort,1);assert.equal(s.armor,1)
   volley(1)
-  assert.equal(s.ride,0);assert.equal(s.wrecks,3)
-  for(let j=0;j<150;j++)tick(s,[])
+  assert.equal(s.ride,0);assert.equal(s.escort,0);assert.equal(s.wrecks,1)
+  for(let j=0;j<310;j++)tick(s,[])
   assert.equal(s.ride,0)
-  for(let j=0;j<15;j++)tick(s,[])
-  assert.equal(s.level,Math.floor(s.cash/20))
-  assert.equal(s.escort,1)
+  s.cash+=20;tick(s,[])
+  assert.equal(s.ride,1);assert.equal(s.armor,5)
+})
+test('solo hits carry through upgrades and further earnings respect the five-second respite',()=>{
+  const s=create([1]),p=s.players[0]
+  s.t=0;s.cash=20;s.nextRice=100;tick(s,[])
+  for(let n=1;n<=5;n++){
+    p.d=s.d+3
+    land(s,p,n===1?'Egg':'Brick')
+    assert.equal(s.armor,5-n)
+    if(n===2)assert.equal(s.ride,2)
+    if(n===4)assert.equal(s.escort,1)
+  }
+  assert.equal(s.ride,0)
+  s.cash+=20
+  for(let i=0;i<270;i++)tick(s,[])
+  assert.equal(s.ride,0)
+  for(let i=0;i<12;i++)tick(s,[])
+  assert.equal(s.ride,1)
+  assert.equal(s.armor,5)
 })
 test('SUVs throw more often and the second car alternates without overlapping bags',()=>{
   function count(ride,escort){
@@ -210,10 +244,10 @@ test('cash beyond the convoy cap adds speed without healing or banking more cars
   const s=create([1])
   s.t=0;s.cash=60;tick(s,[])
   const speed=s.speed
-  s.armor=8;s.cash=10000;tick(s,[])
+  s.armor=4;s.cash=10000;tick(s,[])
   assert.ok(s.speed>speed)
   assert.equal(s.escort,1)
-  assert.equal(s.armor,8)
+  assert.equal(s.armor,4)
   assert.equal(s.level,500)
   s.escort=0
   tick(s,[])
@@ -283,4 +317,64 @@ test('second collision ends a solo run or eliminates only the fallen teammate',(
       assert.ok(b.d>before)
     }
   }
+})
+
+function challenge(){
+  const s=create([1,2],123)
+  s.t=s.nextTalk=0
+  tick(s,[])
+  return s
+}
+function land(s,p,type='Stone'){
+  p.item=type
+  act(s,p,'throw')
+  assert.ok(p.shot)
+  const shot={...p.shot}
+  for(let i=0;i<36;i++)tick(s,[])
+  return shot
+}
+test('rage bait requires two personal hits and one deliberate reply',()=>{
+  const s=challenge(),[p,other]=s.players
+  land(s,p)
+  act(s,p,'reply')
+  assert.equal(p.doubleUntil,0)
+  land(s,p)
+  assert.equal(p.talkHits,2)
+  assert.equal(other.replyUntil,0)
+  assert.equal(p.doubleUntil,0)
+  act(s,p,'reply')
+  const expiry=p.doubleUntil
+  assert.equal(expiry,s.t+10)
+  const before=p.score,shot=land(s,p)
+  assert.equal(p.result.damage,shot.damage)
+  assert.equal(p.score-before,shot.amount*2)
+  act(s,p,'reply')
+  assert.equal(p.doubleUntil,expiry)
+  s.t=expiry
+  const normal=land(s,p)
+  assert.equal(p.result.amount,normal.amount)
+})
+test('missed spit and hits landing after speech do not qualify',()=>{
+  const s=challenge(),p=s.players[0]
+  s.boss=1
+  land(s,p,'')
+  assert.equal(p.talkHits,0)
+  p.cool=0
+  land(s,p)
+  s.talk.end=s.t+.1
+  land(s,p)
+  assert.equal(p.talkHits,1)
+  assert.equal(p.replyUntil,0)
+})
+test('expired reply cannot activate and next line resets progress without repeating',()=>{
+  const s=challenge(),p=s.players[0],first=s.talk.index
+  land(s,p)
+  land(s,p)
+  s.t=p.replyUntil
+  act(s,p,'reply')
+  assert.equal(p.doubleUntil,0)
+  s.t=s.nextTalk
+  tick(s,[])
+  assert.notEqual(s.talk.index,first)
+  assert.equal(p.talkHits,0)
 })

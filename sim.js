@@ -1,3 +1,4 @@
+import {updateTaunt,replyWindow,boostSeconds} from './taunts.js'
 export const power={Egg:6,Bottle:12,Stone:10,Stick:8,Brick:16,Spit:3}
 export const grabTime=.76
 export function impact(type,aligned){
@@ -6,14 +7,14 @@ export function impact(type,aligned){
   const grab=aligned?0:Math.round(gross*.25)
   return {type,damage,gross,grab,amount:gross-grab}
 }
-export const dt=1/60, lead=6.6, upgradeCash=20,kekeHits=10,throwTime=.25
+export const dt=1/60, lead=6.6, upgradeCash=20,rideHits=5,throwTime=.25
 // Time drives the chase even when nobody scores. Cash is in thousands and
 // adds a separate boost, so wrecking a vehicle never resets either curve.
 export const speedStep=upgradeCash
 export function chaseSpeed(cash,seconds=0){
   const t=Math.max(0,seconds)
-  return 11+12*(1-Math.exp(-t/44))+2.1*Math.log1p(t/50)
-    +5.1*Math.log1p(Math.floor(cash/speedStep)/7)
+  return 11+12*(1-Math.exp(-t/62))+2.1*Math.log1p(t/50)
+    +5.1*Math.log1p(Math.floor(cash/speedStep)/10)
 }
 // At sprint speed, lengthen the stride instead of spinning the legs faster.
 export const strideRate=speed=>speed<=10?speed/10:1+.56*(1-Math.exp(-(speed-10)/11))
@@ -46,7 +47,7 @@ export function track(seed){
     while(d<distance+100){
       const lane=i?rand(3)-1:0
       // Seeded by distance so clients generate identical lanes between snapshots.
-      const pressure=1-Math.exp(-Math.max(0,d-95)/750)
+      const pressure=1-Math.exp(-Math.max(0,d-145)/1050)
       if(i%2===0)road.push({d,lane,type:Object.keys(power)[(i/2)%5]})
       else if(rand(100)<Math.round(93*pressure)){
         // Stagger the exits. Even double buses always leave a clear lane.
@@ -67,11 +68,18 @@ export function track(seed){
 }
 export function create(ids,seed=Math.floor(Math.random()*1e8)){
   return {seed,t:-3,d:0,level:0,ride:0,escort:0,armor:0,reinforceAt:0,wrecks:0,cash:0,boss:0,next:4,turn:0,drops:[],serial:0,snatched:0,
-    rice:null,nextRice:2.7,throws:0,speed:chaseSpeed(0),
-    players:ids.map(id=>({id,d:0,speed:chaseSpeed(0),stride:0,recover:0,fatigue:0,slow:0,boost:0,x:0,lane:0,item:'',jump:0,stun:0,cool:0,score:0,hits:0,bumps:0,fallen:false,shot:null}))}
+    rice:null,nextRice:3.5,throws:0,speed:chaseSpeed(0),talkSeed:seed,nextTalk:5+seed%4,talk:null,
+    players:ids.map(id=>({id,d:0,speed:chaseSpeed(0),stride:0,recover:0,fatigue:0,slow:0,boost:0,x:0,lane:0,item:'',jump:0,stun:0,cool:0,score:0,hits:0,bumps:0,fallen:false,shot:null,talkHits:0,replyUntil:0,doubleUntil:0}))}
 }
 export function act(s,p,key){
   if(!p||p.fallen||s.end||s.t<0)return
+  if(key==='reply'){
+    if(p.replyUntil>s.t){
+      p.replyUntil=0
+      p.doubleUntil=s.t+boostSeconds
+    }
+    return
+  }
   if(key==='jump'&&p.recover>0&&p.stun<.55&&p.slow<1.53){
     p.fatigue=Math.max(0,p.fatigue-2);p.recover=p.stun=p.slow=0;p.boost=1.65;return
   }
@@ -93,6 +101,7 @@ export function tick(s,road){
   if(s.end)return
   s.t+=dt
   if(s.t<0)return
+  updateTaunt(s)
   road.extend?.(s.d)
   const paceBase=chaseSpeed(s.cash,s.t)
   // Hazard intervals must stay positive even as the chase keeps speeding up.
@@ -130,7 +139,7 @@ export function tick(s,road){
     }
     // One warning at a time. The second SUV takes alternate throws.
     s.rice={t:s.t,lane,d:landing,fromEscort:!!s.escort&&s.throws%2===1}
-    const interval=3.95-2.1*pressure
+    const interval=4.35-2.5*pressure
     const factor=s.escort ? .58 : s.ride===2 ? .75 : 1
     s.nextRice=s.t+Math.max(1.35,interval*factor)
     s.throws++
@@ -144,6 +153,7 @@ export function tick(s,road){
       drop.caught=true
     }
   }
+  const wrecksBefore=s.wrecks
   for(let p of active){
     const before=p.d,gap=s.d+lead-before
     const pace=p.slow>0?-4.1:p.stun>0?-2.8:p.boost>0?2.45:0
@@ -159,8 +169,14 @@ export function tick(s,road){
       else p.boost=.6
     }
     if(p.shot&&s.t-p.shot.t>=throwTime-1e-8){
+      const bonus=p.doubleUntil>s.t?2:1
+      for(const field of ['gross','grab','amount'])p.shot[field]*=bonus
       p.result={...p.shot,t:s.t}
       if(p.shot.amount){
+        if(s.talk&&s.t<s.talk.end&&p.talkHits<2){
+          p.talkHits++
+          if(p.talkHits===2)p.replyUntil=s.t+replyWindow
+        }
         for(const drop of s.drops){
           if(!drop.grab||drop.caught||drop.saved)continue
           drop.saved=true
@@ -169,18 +185,14 @@ export function tick(s,road){
           if(owner)owner.score+=drop.grab
         }
         if(s.ride){
-          if(s.ride===1)p.result.kekeHit=true
-          s.armor-=s.ride===1?1:p.shot.damage
+          p.result.rideHit=true
+          s.armor--
           if(s.armor<=0){
-            if(s.escort)s.escort--
-            else s.ride--
+            s.escort=s.ride=0
             s.wrecks++
-            // The bounty itself crosses a milestone. Let the wreck matter
-            // before sending every reinforcement earned during the respite.
-            s.reinforceAt=s.t+3
-            s.armor=s.ride===1?kekeHits:s.ride?40:0
-            if(!s.ride)s.boss=Math.round(s.boss)
-            p.score+=25;s.cash+=25
+            s.reinforceAt=s.t+5
+            s.boss=Math.round(s.boss)
+            p.score+=25*bonus;s.cash+=25*bonus
           }
         }
         p.score+=p.shot.amount
@@ -217,6 +229,8 @@ export function tick(s,road){
   }
   // Resolve the whole frame before upgrading so the unlocking hit isn't charged twice.
   const earned=Math.floor(s.cash/upgradeCash)
+  // Don't buy a replacement with the wreck bounty or same-frame hits.
+  if(s.wrecks!==wrecksBefore)s.level=earned
   while(s.t>=s.reinforceAt&&s.level<earned){
     // Consume milestones at capacity. They still boost speed, but aren't
     // reserved as replacement cars after a wreck.
@@ -226,8 +240,8 @@ export function tick(s,road){
     }
     s.level++
     if(s.ride<2){
+      if(!s.ride)s.armor=rideHits
       s.ride++
-      s.armor=s.ride===1?kekeHits:40
     }else{
       // Reinforcements join behind the current target without healing it.
       s.escort=1

@@ -1,5 +1,7 @@
+import {dialogue} from './taunts.js'
+import {swipeControls} from './gestures.js'
 import {radio} from './radio.js'
-import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,kekeHits,impact,power,grabTime} from './sim.js'
+import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,rideHits,impact,power,grabTime} from './sim.js'
 import {soundBank,burst,hitDuration} from './effects.js'
 const $=id=>document.getElementById(id)
 const panel=$('panel'),canvas=document.createElement('canvas')
@@ -46,7 +48,7 @@ function home(){
   panel.close();canvas.hidden=$('hud').hidden=true;$('home').hidden=false
 }
 $('help').onclick=()=>modal('How to play',
-  '<p>Endless chase · The chase speeds up continuously. Each ₦20k increases the pace. He upgrades to a keke, then an SUV, then one escort. The two SUVs take turns throwing rice. Wrecks delay reinforcements by 3 seconds. Jump or dodge the rice rings. Land 10 hits to break the keke. Each SUV takes 40 damage. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Press Jump when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe or use the buttons.</p><p><b>Space or tap</b> · Throw. Empty hands? Spit in his lane.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
+  '<p>Endless chase · The chase speeds up continuously. Each ₦20k increases the pace. He upgrades to a keke, then an SUV, then one escort. The two SUVs take turns throwing rice. Land 5 team hits across any rides to put him on foot for at least 5 seconds. Jump or dodge the rice rings. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Jump or swipe up when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe left or right to move, up to jump or recover, and down to throw.</p><p><b>Space or swipe down</b> · Throw. Empty hands? Spit in his lane.</p><p><b>Rage bait</b> · Land two hits during a taunt. Press R or swipe across the Talk Back prompt within 4 seconds for 2× cash for 10 seconds.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
 const opening=$('opening'),introAudio=$('introAudio')
 let introPlayed=false
 const speechTimeLeft=()=>Math.max(0,(introAudio.duration||12.68)-introAudio.currentTime)
@@ -202,10 +204,11 @@ function connect(code){
   }
 }
 function begin(state){
+  gestures.cancel()
   serial=lastGrab=endDelay=0
   panel.close();$('home').hidden=true;canvas.hidden=$('hud').hidden=false
   if(opening.open)opening.classList.add('countdown')
-  s=state;road=track(s.seed);previous={};notice=0;lag=0;playing=true;paused=false
+  $('taunt').hidden=true;s=state;road=track(s.seed);previous={};notice=0;lag=0;playing=true;paused=false
   $('pause').textContent=ws?'×':'Ⅱ'
   $('label').textContent=ws?'Team':'Recovered'
   $('track').max=upgradeCash
@@ -214,13 +217,38 @@ function begin(state){
 }
 function stop(){
   if(!playing||panel.open||s.end)return
+  gestures.cancel()
   paused=!ws
+  if(paused){bank?.stopTalk();radio.duck(false)}
   modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'',[['Continue',resume,'primary'],['Quit to menu',home]])
 }
 function resume(){panel.close();paused=false;last=performance.now()}
 $('pause').onclick=stop
 panel.oncancel=e=>{e.preventDefault();playing?resume():home()}
 document.onvisibilitychange=()=>{if(document.hidden&&!ws)stop()}
+$('reply').onclick=()=>input('reply')
+function renderTaunt(p){
+  const card=$('taunt'),button=$('reply'),talk=s.talk
+  const speaking=talk&&s.t<talk.end&&!s.end&&!p.fallen
+  const replying=p.replyUntil>s.t,boosted=p.doubleUntil>s.t
+  const speech=talk&&!s.end&&!p.fallen?dialogue(talk,p.doubleUntil,s.t):null
+  const audible=!!(speech?.file&&!muted&&bank?.talk(speech.file,speech.offset))
+  if(!audible)bank?.stopTalk()
+  radio.duck(audible)
+  card.hidden=!!(s.end||p.fallen||!talk||!(speaking||replying||boosted))
+  if(card.hidden)return
+  const time=end=>Math.ceil(end-s.t)+'s'
+  const line=speech.line
+  if($('talkLine').textContent!==line)$('talkLine').textContent=line
+  const label=boosted?'2× CASH · '+time(p.doubleUntil):replying?'Two hits!':'Rage bait · Hit '+p.talkHits+'/2 · '+time(talk.end)
+  if($('talkLabel').textContent!==label)$('talkLabel').textContent=label
+  card.classList.toggle('boosted',boosted)
+  button.hidden=!replying
+  $('swipeReply').hidden=!replying
+  if(replying)$('swipeReply').textContent='Swipe here to talk back · '+time(p.replyUntil)
+  const action='[R] Talk back · '+time(p.replyUntil)
+  if(replying&&button.textContent!==action)button.textContent=action
+}
 function input(key){
   if(!playing||panel.open||s.t<0)return
   if(ws){if(ws.readyState===1)ws.send(JSON.stringify({kind:'act',key}))}
@@ -240,22 +268,36 @@ document.addEventListener('keydown',e=>{
   e.preventDefault()
   if(['Escape','KeyP'].includes(e.code))stop()
   else{
-    const key={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',Space:'throw'}[e.code]
+    const key={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',Space:'throw',KeyR:'reply'}[e.code]
     if(key)input(key)
   }
 })
-canvas.style.touchAction='none'
-let start
-canvas.onpointerdown=e=>{start=e;canvas.setPointerCapture(e.pointerId)}
-canvas.onpointermove=e=>{
-  if(viewing&&start){angle+=(e.clientX-start.clientX)*.013;start=e}
-}
-canvas.onpointercancel=()=>{start=null}
-canvas.onpointerup=e=>{
-  if(!start)return
-  const x=e.clientX-start.clientX,y=e.clientY-start.clientY
-  input(Math.max(Math.abs(x),Math.abs(y))<23?'throw':Math.abs(x)>Math.abs(y)?x>0?'right':'left':'jump')
-  start=null
+const gestures=swipeControls(input)
+const hud=$('hud')
+hud.classList.toggle('swiping',matchMedia('(pointer: coarse)').matches)
+document.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch')hud.classList.add('swiping')
+},true)
+let rotation
+for(const surface of [canvas,$('taunt')]){
+  surface.style.touchAction='none'
+  surface.onpointerdown=e=>{
+    if(surface!==canvas&&!hud.classList.contains("swiping"))return
+    if(viewing){
+      rotation=e
+      surface.setPointerCapture(e.pointerId)
+    }else if(playing&&!panel.open&&s.t>=0){
+      gestures.begin(e,surface!==canvas)
+    }
+  }
+  surface.onpointermove=e=>{
+    if(viewing&&rotation?.pointerId===e.pointerId){
+      angle+=(e.clientX-rotation.clientX)*.013
+      rotation=e
+    }else gestures.move(e)
+  }
+  surface.onpointerup=e=>{rotation=null;gestures.end(e)}
+  surface.onpointercancel=surface.onlostpointercapture=e=>{rotation=null;gestures.cancel(e)}
 }
 function say(text,hz,end,duration=.87){
   $('toast').textContent=text;notice=s.t+duration;beep(hz,end,.17)
@@ -274,6 +316,7 @@ function loop(now){
   }
   if(ws)road.extend(s.d)
   radio.update(s);const p=s.players.find(r=>r.id===id)
+  renderTaunt(p)
   if(s.end)endDelay+=elapsed
   const extra=s.end?endDelay:ws?Math.max(0,Math.min(.08,(now-stamp)/1000)):lag
   const spot=draw(s,road,id,s.t+extra,s.d,elapsed,selected)
@@ -306,10 +349,10 @@ function loop(now){
   const upgraded=s.ride>previous.ride||s.escort>previous.escort
   $('upgradeLabel').textContent=s.escort?'Speed up':'Upgrade'
   $('money').textContent=amount(s.cash)
-  $('cash').max=s.ride===1?kekeHits:40
+  $('cash').max=rideHits
   $('cash').value=s.armor
   $('cash').hidden=!s.ride
-  $('dist').textContent=s.reinforceAt>s.t?'In '+Math.ceil(s.reinforceAt-s.t)+'s':'₦'+target+'k'
+  $('dist').textContent=s.reinforceAt>s.t&&s.level<Math.floor(s.cash/upgradeCash)?'In '+Math.ceil(s.reinforceAt-s.t)+'s':'₦'+target+'k'
   $('track').value=s.cash%upgradeCash
   const gap=s.d+lead-p.d
   const danger=s.rice&&s.rice.d>p.d&&Math.abs(s.rice.lane-p.x)<.65
@@ -322,17 +365,23 @@ function loop(now){
   }
   if(ready&&!previous.ready)beep(390,980)
   if(p.boost>1.5&&previous.ready)beep(170,1050,.39)
-  if(s.wrecks>previous.wrecks)say('Wrecked! +₦25,000',950,180,.45)
+  if(s.wrecks>previous.wrecks)say('Back on foot!',950,180,.45)
   else if(upgraded&&crashAge>.58&&!p.fallen)
     say((s.escort?'Two-car convoy':vehicle(s.ride))+' · '+s.speed.toFixed(1)+' m/s',110,660,.44)
   const status=ready?'RECOVER!':danger?'Rice! Dodge':p.slow?'Slowed':p.stun?'Tripped':p.boost?'Sprint':vehicle(s.ride)
-  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · 1 escort':'')+' · '+s.armor+(s.ride===1?' hits left':' HP'):'')
+  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · 1 escort':'')+' · '+s.armor+(s.armor===1?' hit left':' hits left'):'')
   $('pace').dataset.mode=danger||p.slow||ready?'danger':p.boost?'fast':''
   $('jump').textContent=ready?'Recover':'Jump'
   previous={...p,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
   if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
   $('throw').textContent=p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit'
   $('throw').style.opacity=p.cool>0?.64:1
+  if(hud.classList.contains('swiping')){
+    const up=ready?'↑ Recover':'↑ Jump'
+    const down='↓ '+(p.item||'Spit')+(p.cool>0?' · '+p.cool.toFixed(1)+'s':'')
+    if($('swipeUp').textContent!==up)$('swipeUp').textContent=up
+    if($('swipeDown').textContent!==down)$('swipeDown').textContent=down
+  }
   if(s.end||p.fallen){
     if(p.fallen&&s.t+extra-p.fallTime<1.45)return
     if(!p.fallen&&hit&&s.t+extra-hit.t<hitDuration)return

@@ -30,8 +30,15 @@
   <div class="viewerActions"><p>Drag to rotate</p><div class="viewerButtons"><button id="demo">Test egg</button><button id="pick" class="primary">Choose runner</button></div></div>
 </section>
 <section id="hud" hidden>
+<div id="taunt" hidden>
+  <small id="talkLabel"></small>
+  <strong id="talkLine" aria-live="polite"></strong>
+  <button id="reply" hidden></button>
+  <span id="swipeReply" hidden></span>
+</div>
 <div class="bar"><div><small id="label">Recovered</small><b id="money"></b><progress id="cash"></progress></div><div><small id="upgradeLabel">Upgrade</small><b id="dist"></b><progress id="track"></progress></div><button id="pause" aria-label="Pause">Ⅱ</button></div>
 <div id="call"></div><div id="toast"></div><div id="pace"></div>
+<div id="swipeGuide"><span>↔ Move</span><span id="swipeUp">↑ Jump</span><strong id="swipeDown">↓ Spit</strong></div>
 <div class="controls"><button id="left" aria-label="Left">◀</button><button id="right" aria-label="Right">▶</button><button id="jump">Jump</button><button id="throw" class="primary">Spit</button></div>
 <div id="hint">← → MOVE　 ↑ JUMP　 SPACE THROW</div></section>
 <div id="burst" hidden aria-hidden="true"><em></em><span></span></div>

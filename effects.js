@@ -1,3 +1,4 @@
+import {taunts} from './taunts.js'
 import {power} from './sim.js'
 export const hitDuration=.44
 
@@ -107,6 +108,13 @@ export function soundBank(ctx){
   }
   fetch('/reaction.wav').then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
     .then(clip=>bank.voice=clip).catch(e=>console.warn('Reaction could not load',e))
+  const clips=new Map()
+  for(const file of new Set(taunts.flatMap(q=>[q.file,q.replyFile]))){
+    if(file)fetch('/'+file).then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
+      .then(clip=>clips.set(file,clip)).catch(e=>console.warn('Could not load',file,e))
+  }
+  let speaker
+  function stopTalk(){speaker?.stop();speaker=null}
   let voiceAt=-1,previousHit=-1
   function play(key,volume,delay=0){
     if(!bank[key])return
@@ -116,15 +124,28 @@ export function soundBank(ctx){
     src.start(ctx.currentTime+delay)
   }
   return {
+    stopTalk,
+    talk(file,offset){
+      const clip=clips.get(file)
+      if(!clip||offset>=clip.duration)return false
+      if(speaker?.buffer!==clip){
+        stopTalk()
+        speaker=ctx.createBufferSource()
+        speaker.buffer=clip
+        speaker.connect(bus)
+        speaker.start(0,offset)
+      }
+      return true
+    },
     hit(type){
       const now=ctx.currentTime
       play(type,(now-previousHit<.07?.19:.4)*(type==='Spit'?.8:1))
       previousHit=now
-      if(now-voiceAt>.55&&bank.voice){play('voice',.78);voiceAt=now}
+      if(!speaker&&now-voiceAt>.55&&bank.voice){play('voice',.78);voiceAt=now}
     },
     cue(type,volume=.45){play(type,volume)},
     grab(){play('Snatch',.55)},
-    stop(){for(const src of active)src.stop();voiceAt=previousHit=-1}
+    stop(){stopTalk();for(const src of active)src.stop();voiceAt=previousHit=-1}
   }
 }
 
@@ -133,7 +154,7 @@ export function burst(el,hit,age,screen,preview=false){
   if(!hit||age<0||age>=duration){el.hidden=true;return}
   const [word,color]=cues[hit.type]
   const caption=hit.caption?hit.caption:preview?hit.damage+' DMG':
-    (hit.kekeHit?'1 HIT':hit.damage+' DMG')+'  ·  +₦'+(hit.saved?hit.gross:hit.amount)+',000'
+    (hit.rideHit?'1 HIT':hit.damage+' DMG')+'  ·  +₦'+(hit.saved?hit.gross:hit.amount)+',000'
   const token=hit.seq+word+caption
   if(el.dataset.event!==token){
     el.dataset.event=token

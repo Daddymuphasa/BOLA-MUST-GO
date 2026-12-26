@@ -18,10 +18,11 @@ document.body.append(fm)
 const q=s=>fm.querySelector(s), panel=q('section'), dial=q('#dial'),caption=q('output')
 const player=new Audio(),synth=window.speechSynthesis
 const tracks=[{name:'Lagos Rush • Afrobeats',url:'/lagos.mp3'}]
+let ducked=false
 let index=0,run=null,muted=false,news=false,timeout,nextAt=30,edition=0,volume=.55
 function mix(){
   player.muted=muted
-  player.volume=volume*(news?.16:.78)
+  player.volume=volume*(news||ducked?.16:.78)
   q('#listen').textContent=player.paused?'Play':'Pause'
   dial.textContent=(player.paused?'♫ ':'▶ ')+'Eko FM'
 }
@@ -87,7 +88,7 @@ player.onended=()=>tune(index+1)
 player.ontimeupdate=()=>{
   if(player.currentTime>=nextAt){
     nextAt+=30
-    if(q('[type=checkbox]').checked&&!news&&!muted&&!document.hidden)report()
+    if(q('[type=checkbox]').checked&&!ducked&&!news&&!muted&&!document.hidden)report()
   }
 }
 player.preload='none'
@@ -100,5 +101,11 @@ export const radio={
     return ()=>{if(resume)listen()}
   },
   mute(value){muted=value;if(value)quiet();mix()},
-  update(value){run=value}
+  duck(value){
+    if(ducked===value)return
+    ducked=value
+    if(value&&news)quiet()
+    mix()
+  },
+  update(value){run=value;if(!value)this.duck(false)}
 }

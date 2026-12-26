@@ -4,7 +4,7 @@ An endless, fictional Lagos arcade chase. Stay close for stronger hits and bigge
 
 The pace climbs from 11 m/s to 17.9 m/s after 30 seconds and 21.6 m/s after a minute, even with no earnings. Each ₦20,000 recovered adds more speed. Paired obstacles can appear after 95 metres. Rice throws start after 2.7 seconds and come more often as speed increases. Watch the landing ring and jump or change lanes.
 
-Shared cash unlocks a keke at ₦20,000, a black SUV at ₦40,000 and one escort at ₦60,000. The convoy never exceeds two vehicles. Further milestones increase speed without adding cars. The SUV throws rice more frequently, and both SUVs alternate throws at a faster rate when the escort joins. Ten landed hits break a keke. Each SUV takes 40 damage. Breaking a vehicle pays ₦25,000 and reverses one step. Upgrades earned during the three-second delay after a wreck arrive together, including any earned from the bonus.
+Shared cash unlocks a keke at ₦20,000, a black SUV at ₦40,000 and one escort at ₦60,000. The convoy never exceeds two vehicles. Further milestones increase speed without adding cars. The SUV throws rice more frequently, and both SUVs alternate throws at a faster rate when the escort joins. Five landed hits across the team put him back on foot, including when he has an escort. Upgrades preserve hit progress. The ₦25,000 wreck bounty counts toward speed but cannot buy a replacement. New milestones after the wreck can upgrade him again after five seconds.
 
 ## Run
 
@@ -31,7 +31,7 @@ In Cast, use **Test egg** on Chief Bola to preview the reaction. The button cycl
 
 Each damage point releases ₦1,000. Same-lane item hits add ₦3,000 and prevent the grab. Spit only works in the same lane and earns ₦3,000. For off-lane throws the meter credits the guaranteed share immediately. The chief reaches for a quarter of the drop, rounded to the nearest ₦1,000. Another successful hit within 0.76 seconds saves that share for the original thrower. The results show how much he took back.
 
-Move with A/D or left/right. Jump with W or up. Tap Space to throw the held object, or spit when empty. Match the politician's lane for a bonus. Spit only scores in his lane. Jump striped barriers and steer around buses. A collision drops the held item and briefly blocks controls. Press P or Escape for the menu. On touchscreens use the buttons, swipe sideways or up, or tap the road to throw.
+Move with A/D or left/right. Jump with W or up. Tap Space to throw the held object, or spit when empty. Match the politician's lane for a bonus. Spit only scores in his lane. Jump striped barriers and steer around buses. A collision drops the held item and briefly blocks controls. Press P or Escape for the menu. On touchscreens swipe left or right to change lanes, up to jump or recover, and down to throw or spit. Swipe across the Talk Back prompt to reply.
 
 ## Multiplayer
 
@@ -42,3 +42,9 @@ The Node server simulates at 60 ticks per second and sends room snapshots at 20 
 ## Verify
 
 Run `npm test` for the simulation. With the server running, run `node verify-room.js` with the same PORT to exercise two real WebSocket clients.
+
+## Rage bait
+
+The first line starts 5–8 seconds into a run. Subsequent lines begin 17–26 seconds after the last line finishes. Everyone hears the same line in a room. Land two hits during speech, then swipe across the Talk Back prompt or press R within four seconds of the second hit. Each runner can earn ten seconds of double cash once per line. This stacks with proximity rewards and doubles wreck bounties. Damage stays unchanged.
+
+Place MP3s beside server.js. Each entry in taunts.js uses the decoded duration in seconds and a list of caption pairs [start time, text]. To add a runner response, set replyFile and replySeconds on the matching entry and update reply with its transcript. The boost starts on the accepted input. The response plays after any remaining speech, or immediately if speech has ended. Restart the server and refresh the page after adding files.

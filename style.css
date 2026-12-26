@@ -177,3 +177,26 @@ body:has(#opening.countdown) #call{top:68%;font-size:min(20vw,15vh)}
   #opening.countdown::backdrop{animation:revealStreet .25s ease-out}
   @keyframes revealStreet{from{background:#fff2cb}}
 }
+#taunt{position:absolute;left:3%;bottom:calc(6% + 80px);max-width:min(310px,40vw);padding:9px 14px;background:#081c22ee;border:2px solid #ffce27;border-radius:15px 15px 15px 3px;box-shadow:0 4px #0008}
+#talkLabel{display:block;color:#ffce27;font:17px Cond;letter-spacing:1px}
+#talkLine:not(:empty){display:block;font:23px Bang;letter-spacing:1px;margin-top:3px}
+#taunt.boosted{border-color:#52ffc3}
+.boosted #talkLabel{color:#52ffc3}
+#reply{margin-top:5px;background:#ffce27;color:#07171d;font:21px Bang;padding:5px 12px;height:44px;width:100%;justify-content:center;letter-spacing:1px}
+@media(max-aspect-ratio:1/1),(max-height:550px){
+  #taunt{bottom:calc(3% + 66px);max-width:65vw;padding:6px 10px}
+  #talkLine:not(:empty){font-size:18px}
+  #talkLabel{font-size:15px}
+}
+@media(max-height:550px){#taunt{bottom:calc(3% + 52px);max-width:38vw}}
+#swipeGuide,#swipeReply,.swiping .controls,.swiping #hint,.swiping #reply{display:none}
+.swiping #swipeGuide{
+  position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;justify-content:center;gap:3vw;padding:6px 12px;
+  background:#07171dde;border-radius:20px;white-space:nowrap;
+  font:clamp(14px,4vw,18px) Cond;text-transform:uppercase
+}
+#swipeDown{color:#ffd229;font-weight:400}
+.swiping #taunt{bottom:calc(54px + env(safe-area-inset-bottom))}
+.swiping #taunt:has(#swipeReply:not([hidden])){pointer-events:auto}
+.swiping #swipeReply{display:block;color:#ffda46;font:17px Cond;text-transform:uppercase;margin-top:5px}
