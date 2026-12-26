@@ -30,10 +30,22 @@
   <div class="viewerActions"><p>Drag to rotate</p><div class="viewerButtons"><button id="demo">Test egg</button><button id="pick" class="primary">Choose runner</button></div></div>
 </section>
 <section id="hud" hidden>
-<div class="bar"><div><small id="label">Recovered</small><b id="money"></b><progress id="cash"></progress></div><div><small>Upgrade</small><b id="dist"></b><progress id="track"></progress></div><button id="pause" aria-label="Pause">Ⅱ</button></div>
+<div class="bar"><div><small id="label">Recovered</small><b id="money"></b><progress id="cash"></progress></div><div><small id="upgradeLabel">Upgrade</small><b id="dist"></b><progress id="track"></progress></div><button id="pause" aria-label="Pause">Ⅱ</button></div>
 <div id="call"></div><div id="toast"></div><div id="pace"></div>
 <div class="controls"><button id="left" aria-label="Left">◀</button><button id="right" aria-label="Right">▶</button><button id="jump">Jump</button><button id="throw" class="primary">Spit</button></div>
 <div id="hint">← → MOVE　 ↑ JUMP　 SPACE THROW</div></section>
 <div id="burst" hidden aria-hidden="true"><em></em><span></span></div>
 <dialog id="panel"><div id="inside"></div></dialog>
+<dialog id="opening" aria-label="Opening speech">
+  <audio id="introAudio" src="/intro.mp3" preload="none"></audio>
+  <div class="speech">
+    <small><i></i> Lagos, Nigeria</small>
+    <div id="quote" aria-live="polite"></div>
+  </div>
+  <div class="introActions">
+    <button id="muteIntro" aria-label="Mute game"><svg><use href="#sound"/></svg></button>
+    <button id="skipIntro" class="primary" autofocus>Skip intro ›</button>
+  </div>
+  <div id="introLine"></div>
+</dialog>
 <script type="module" src="game.js"></script></body></html>

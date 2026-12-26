@@ -1,4 +1,5 @@
-import {power,grabTime} from './sim.js'
+import {power} from './sim.js'
+export const hitDuration=.44
 
 // Render a small bank once on the first input. The transients play locally
 // even when several players land hits in the same server frame.
@@ -119,7 +120,7 @@ export function soundBank(ctx){
       const now=ctx.currentTime
       play(type,(now-previousHit<.07?.19:.4)*(type==='Spit'?.8:1))
       previousHit=now
-      if(now-voiceAt>.55&&bank.voice){play('voice',.78,.025);voiceAt=now}
+      if(now-voiceAt>.55&&bank.voice){play('voice',.78);voiceAt=now}
     },
     cue(type,volume=.45){play(type,volume)},
     grab(){play('Snatch',.55)},
@@ -128,29 +129,27 @@ export function soundBank(ctx){
 }
 
 export function burst(el,hit,age,screen,preview=false){
-  if(!hit||age<0||age>1.17){el.hidden=true;return}
+  const duration=hit?.caption ? .58 : hitDuration
+  if(!hit||age<0||age>=duration){el.hidden=true;return}
   const [word,color]=cues[hit.type]
-  const grabbed=hit.caught&&age>=grabTime
-  const text=grabbed?'MINE!':word
-  const caption=hit.caption?hit.caption:grabbed?'Grabbed ₦'+hit.grab+',000':preview?hit.damage+' DMG':
+  const caption=hit.caption?hit.caption:preview?hit.damage+' DMG':
     (hit.kekeHit?'1 HIT':hit.damage+' DMG')+'  ·  +₦'+(hit.saved?hit.gross:hit.amount)+',000'
-  const token=hit.seq+text+caption
+  const token=hit.seq+word+caption
   if(el.dataset.event!==token){
     el.dataset.event=token
-    el.firstElementChild.textContent=text
+    el.firstElementChild.textContent=word
     el.lastElementChild.textContent=caption
-    el.style.setProperty('--flash',grabbed?'#61f293':color)
+    el.style.setProperty('--flash',color)
   }
   el.hidden=false
-  const t=grabbed?age-grabTime:age
-  const pop=1+.22*Math.sin(Math.min(1,t/.19)*Math.PI)
-  const scale=pop*(.89+hit.damage*.011)
+  const pop=1+.13*Math.sin(Math.min(1,age/.1)*Math.PI)
+  const scale=pop*(preview?1:.76+Math.min(20,hit.damage)*.004)
   const x=screen.x*innerWidth,y=screen.y*innerHeight
   const w=el.offsetWidth,h=el.offsetHeight
   const side=preview||x>innerWidth*.51?-1:1
-  const anchor=preview&&innerWidth<620?innerWidth*.5:x+side*(w*.64+innerWidth*(preview?.115:.032))
+  const anchor=preview&&innerWidth<620?innerWidth*.5:x+side*(w*.61+innerWidth*(preview?.115:.055))
   const dx=Math.max(w*.53,Math.min(innerWidth-w*.53,anchor))
-  const dy=preview&&innerWidth<620?innerHeight*.66:Math.max(Math.min(innerHeight*.23,126)+h*.21,y-h*.28-18*t)
-  el.style.opacity=Math.min(1,(1.17-age)*6)
+  const dy=preview&&innerWidth<620?innerHeight*.66:Math.max(Math.min(innerHeight*.23,126)+h*.21,y-h*.28-62*age)
+  el.style.opacity=Math.min(1,(duration-age)/.13)
   el.style.transform='translate3d('+(dx-w/2)+'px,'+(dy-h/2)+'px,0) rotate('+(-side*9)+'deg) scale('+scale+')'
 }

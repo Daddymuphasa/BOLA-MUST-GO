@@ -32,12 +32,16 @@ try{
   assert.deepEqual(frames[0].s.players,frames[1].s.players)
   await until(host,m=>m.s?.players[0].item==='Egg')
   send(host,'act',{key:'right'})
-  await until(host,m=>m.s?.players[0].x===1)
+  // The faster opening can deliver the egg before the initial throw cools down.
+  await until(host,m=>m.s?.players[0].x===1&&m.s.players[0].cool===0)
   send(host,'act',{key:'throw'})
-  const grabs=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.snatched>0)))
+  const grabs=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.snatched>0&&m.s.rice)))
   for(const frame of grabs){
     assert.equal(frame.s.cash,6+frame.s.drops.at(-1).amount);assert.equal(frame.s.cash,grabs[0].s.cash)
     assert.equal(frame.s.drops.at(-1).caught,true)
   }
-  console.log('Both players saw the same hits, off-lane grab and net team total.')
+  assert.ok(grabs[0].s.rice)
+  assert.deepEqual(grabs[0].s.rice,grabs[1].s.rice)
+  assert.equal(grabs[0].s.speed,grabs[1].s.speed)
+  console.log('Both players saw the same speed, rice attack, hits, off-lane grab and team total.')
 }finally{guest.close();host.close()}

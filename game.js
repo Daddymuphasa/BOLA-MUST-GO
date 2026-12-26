@@ -1,6 +1,6 @@
 import {radio} from './radio.js'
-import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,kekeHits,impact,power,grabTime,chaseSpeed,speedStep} from './sim.js'
-import {soundBank,burst} from './effects.js'
+import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,kekeHits,impact,power,grabTime} from './sim.js'
+import {soundBank,burst,hitDuration} from './effects.js'
 const $=id=>document.getElementById(id)
 const panel=$('panel'),canvas=document.createElement('canvas')
 document.body.prepend(canvas)
@@ -23,7 +23,7 @@ function beep(hz,end,len=.11){
   enableAudio()
   const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime
   o.type='triangle';o.frequency.value=hz;o.frequency.exponentialRampToValueAtTime(end,t+len)
-  v.gain.value=.12;v.gain.exponentialRampToValueAtTime(.001,t+len)
+  v.gain.value=opening.open?.045:.12;v.gain.exponentialRampToValueAtTime(.001,t+len)
   o.connect(v).connect(audio.destination);o.start();o.stop(t+len)
 }
 $('audio').onclick=()=>{
@@ -46,18 +46,81 @@ function home(){
   panel.close();canvas.hidden=$('hud').hidden=true;$('home').hidden=false
 }
 $('help').onclick=()=>modal('How to play',
-  '<p>Endless chase · Every ₦20k speeds up the chase. Every ₦400k recovered by the team upgrades his ride. Land 10 hits to break the keke. Each SUV takes 40 damage. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Press Jump when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe or use the buttons.</p><p><b>Space or tap</b> · Throw. Empty hands? Spit in his lane.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
-async function prepare(next){
-  beep(290,640)
+  '<p>Endless chase · The chase speeds up continuously. Each ₦20k increases the pace. He upgrades to a keke, then an SUV, then one escort. The two SUVs take turns throwing rice. Wrecks delay reinforcements by 3 seconds. Jump or dodge the rice rings. Land 10 hits to break the keke. Each SUV takes 40 damage. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Press Jump when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe or use the buttons.</p><p><b>Space or tap</b> · Throw. Empty hands? Spit in his lane.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
+const opening=$('opening'),introAudio=$('introAudio')
+let introPlayed=false
+const speechTimeLeft=()=>Math.max(0,(introAudio.duration||12.68)-introAudio.currentTime)
+const lines=[
+  [0,'You guys are shouting…'],
+  [1.52,'“I must go!”'],
+  [3.38,'“I must go!”'],
+  [4.98,'“I must go!”'],
+  [6.25,'But even when I was not the president…'],
+  [10.48,'Did you make it?']
+]
+function playIntro(){
+  introPlayed=true
+  enableAudio()
+  const restoreRadio=radio.pauseForIntro()
+  opening.showModal()
+  return new Promise(resolve=>{
+    let frame,previous=-1,handedOff=false
+    // A missing, blocked or stalled clip must not prevent a run.
+    const timeout=setTimeout(finish,18000)
+    function finish(){
+      if(!opening.open)return
+      clearTimeout(timeout)
+      cancelAnimationFrame(frame)
+      introAudio.onended=introAudio.onerror=null
+      introAudio.pause()
+      if(playing&&introAudio.ended&&s.t<0)s.t=0
+      opening.close()
+      opening.classList.remove('countdown')
+      restoreRadio()
+      resolve()
+    }
+    function sync(){
+      const time=introAudio.currentTime
+      const index=lines.findLastIndex(([start])=>time>=start)
+      if(index!==previous){
+        previous=index
+        const phrase=document.createElement('span')
+        phrase.textContent=lines[index][1]
+        $('quote').replaceChildren(phrase)
+        $('quote').classList.toggle('emphasis',index>=1&&index<=3||index===5)
+      }
+      $('introLine').style.transform='scaleX('+Math.min(1,time/(introAudio.duration||12.68))+')'
+      // Let the live countdown take over the picture while the speech continues.
+      if(speechTimeLeft()<=3&&!handedOff){
+        handedOff=true
+        resolve()
+      }
+      frame=requestAnimationFrame(sync)
+    }
+    opening.oncancel=e=>{e.preventDefault();finish()}
+    $('skipIntro').onclick=finish
+    $('muteIntro').onclick=()=>{$('audio').click();finish()}
+    introAudio.onended=introAudio.onerror=finish
+    introAudio.currentTime=0
+    sync()
+    introAudio.play().catch(finish)
+  })
+}
+async function prepare(next,withIntro=false){
+  if(!withIntro)beep(290,640)
+  if(!draw)modal('Loading Lagos…','',[])
+  const intro=withIntro?playIntro():null
   if(!draw){
-    modal('Loading Lagos…','',[])
     try{draw=await (await import('./scene.js')).build(canvas)}
-    catch(e){console.error(e);modal('Graphics unavailable','<p>Enable WebGL 2 and hardware acceleration in your browser, then reload.</p>',[['Back',home]]);return}
+    catch(e){if(opening.open)$('skipIntro').click();console.error(e);modal('Graphics unavailable','<p>Enable WebGL 2 and hardware acceleration in your browser, then reload.</p>',[['Back',home]]);return}
     if(!panel.open)return
   }
+  // Warm the shaders behind the poster before the camera swings into the race.
+  if(intro&&opening.open)draw(create([1]),[],1,-3,0,0,selected)
+  if(intro)await intro
   next()
 }
-function solo(){prepare(()=>{id=1;begin(create([1]))})}
+function solo(){prepare(()=>{id=1;begin(create([1]))},!muted&&!introPlayed)}
 $('solo').onclick=solo
 function showCharacter(index){
   demoHit=null;$('burst').hidden=true;bank?.stop()
@@ -141,6 +204,7 @@ function connect(code){
 function begin(state){
   serial=lastGrab=endDelay=0
   panel.close();$('home').hidden=true;canvas.hidden=$('hud').hidden=false
+  if(opening.open)opening.classList.add('countdown')
   s=state;road=track(s.seed);previous={};notice=0;lag=0;playing=true;paused=false
   $('pause').textContent=ws?'×':'Ⅱ'
   $('label').textContent=ws?'Team':'Recovered'
@@ -164,6 +228,7 @@ function input(key){
 }
 for(const key of ['left','right','jump','throw'])$(key).onpointerdown=e=>{e.preventDefault();input(key)}
 document.addEventListener('keydown',e=>{
+  if(opening.open)return
   if(viewing){
     if(e.code==='Escape')home()
     if(e.code==='ArrowRight')showCharacter(castId+1)
@@ -192,15 +257,18 @@ canvas.onpointerup=e=>{
   input(Math.max(Math.abs(x),Math.abs(y))<23?'throw':Math.abs(x)>Math.abs(y)?x>0?'right':'left':'jump')
   start=null
 }
-function say(text,hz,end){
-  $('toast').textContent=text;notice=s.t+.87;beep(hz,end,.17)
+function say(text,hz,end,duration=.87){
+  $('toast').textContent=text;notice=s.t+duration;beep(hz,end,.17)
 }
 function loop(now){
   if(!playing)return
   raf=requestAnimationFrame(loop)
   if(paused)return
   let elapsed=Math.min(.15,(now-last)/1000);last=now
-  if(!ws){
+  if(opening.open){
+    // Drive the camera, numerals and beeps from the audio clock until "Oya!".
+    s.t=-Math.min(3,speechTimeLeft())
+  }else if(!ws){
     lag+=elapsed
     while(lag>=dt){tick(s,road);lag-=dt}
   }
@@ -222,7 +290,7 @@ function loop(now){
   }
   const hit=s.drops.at(-1)
   const crashAge=p.crash?s.t+extra-p.crash.t:Infinity
-  if(crashAge<.8)burst($('burst'),{...p.crash,seq:p.crash.t,damage:6,caption:p.fallen?'DOWN!':p.crash.type==='Rice'?'SLOWED':'LAST CHANCE'},crashAge*1.46,{x:.48,y:.65})
+  if(crashAge<.58)burst($('burst'),{...p.crash,seq:p.crash.t,damage:6,caption:p.fallen?'DOWN!':p.crash.type==='Rice'?'SLOWED':'LAST CHANCE'},crashAge,{x:.48,y:.65})
   else burst($('burst'),hit,hit?s.t+extra-hit.t:0,spot)
   const call=s.t<0?Math.ceil(-s.t):s.t<.55?'Oya!':''
   if(call!==previous.call&&call)beep(call==='Oya!'?750:430,300)
@@ -234,39 +302,40 @@ function loop(now){
   if(p.shot&&!previous.shot)beep(480,95)
   if(p.result&&!p.result.amount&&p.result.t!==previous.result?.t)say('Miss! Match his lane',130,65)
   if(s.t>=notice||s.t<0)$('toast').textContent=''
-  const target=(s.level+1)*upgradeCash
+  const target=(Math.floor(s.cash/upgradeCash)+1)*upgradeCash
+  const upgraded=s.ride>previous.ride||s.escort>previous.escort
+  $('upgradeLabel').textContent=s.escort?'Speed up':'Upgrade'
   $('money').textContent=amount(s.cash)
   $('cash').max=s.ride===1?kekeHits:40
   $('cash').value=s.armor
   $('cash').hidden=!s.ride
-  $('dist').textContent='₦'+target+'k'
+  $('dist').textContent=s.reinforceAt>s.t?'In '+Math.ceil(s.reinforceAt-s.t)+'s':'₦'+target+'k'
   $('track').value=s.cash%upgradeCash
   const gap=s.d+lead-p.d
   const danger=s.rice&&s.rice.d>p.d&&Math.abs(s.rice.lane-p.x)<.65
   const ready=p.recover>0&&p.stun<.55&&p.slow<1.53
   if(!muted){
     if(s.rice&&s.rice.t!==previous.riceTime)bank?.cue('Dash',.31)
-    if(s.level>0&&s.level!==previous.level)bank?.cue('Motor')
+    if(upgraded)bank?.cue('Motor')
     if(p.boost>1.5&&previous.ready)bank?.cue('Dash')
     if(!p.jump&&!p.stun&&Math.floor(p.stride*4)!==Math.floor(previous.stride*4))bank?.cue('Step',.12)
   }
   if(ready&&!previous.ready)beep(390,980)
   if(p.boost>1.5&&previous.ready)beep(170,1050,.39)
-  if(previous.cash!==undefined&&Math.floor(previous.cash/speedStep)<Math.floor(s.cash/speedStep)&&!p.fallen&&crashAge>.8&&notice<=s.t)
-    say('Pace up! · '+chaseSpeed(s.cash).toFixed(1)+' m/s',420,740)
-  if(s.level>0&&s.level!==previous.level){say(vehicle(s.ride)+' · Level '+(s.level+1),110,660)}
-  if(s.wrecks>previous.wrecks)say((s.escort<previous.escort?'Escort down':vehicle(s.ride))+'! +₦25,000',950,180)
+  if(s.wrecks>previous.wrecks)say('Wrecked! +₦25,000',950,180,.45)
+  else if(upgraded&&crashAge>.58&&!p.fallen)
+    say((s.escort?'Two-car convoy':vehicle(s.ride))+' · '+s.speed.toFixed(1)+' m/s',110,660,.44)
   const status=ready?'RECOVER!':danger?'Rice! Dodge':p.slow?'Slowed':p.stun?'Tripped':p.boost?'Sprint':vehicle(s.ride)
-  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · '+s.escort+' escorts':'')+' · '+s.armor+(s.ride===1?' hits left':' HP'):'')
+  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · 1 escort':'')+' · '+s.armor+(s.ride===1?' hits left':' HP'):'')
   $('pace').dataset.mode=danger||p.slow||ready?'danger':p.boost?'fast':''
   $('jump').textContent=ready?'Recover':'Jump'
-  previous={...p,cash:s.cash,riceTime:s.rice?.t,call,ready,level:s.level,escort:s.escort,wrecks:s.wrecks}
+  previous={...p,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
   if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
   $('throw').textContent=p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit'
   $('throw').style.opacity=p.cool>0?.64:1
   if(s.end||p.fallen){
     if(p.fallen&&s.t+extra-p.fallTime<1.45)return
-    if(!p.fallen&&hit&&s.t+extra-hit.t<1.17)return
+    if(!p.fallen&&hit&&s.t+extra-hit.t<hitDuration)return
     $('burst').hidden=true
     radio.update(null);playing=false;cancelAnimationFrame(raf)
     if(ws){ws.onclose=null;ws.close();ws=null}

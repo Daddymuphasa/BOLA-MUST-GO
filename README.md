@@ -2,9 +2,9 @@
 
 An endless, fictional Lagos arcade chase. Stay close for stronger hits and bigger payouts. After a trip or rice hit, press Jump when Recover appears to sprint back into range. Your second collision with a bus or fence ends your run. Rice does not count. Teammates continue until everyone has fallen or is at least 19 m behind. The two extra solo runners are visual crowd members.
 
-Every ₦20,000 recovered increases the chase speed. The pace starts at 9 m/s, reaches 16.6 m/s by ₦400,000 and keeps climbing past 20 m/s. Paired obstacles can appear after the first 125 metres.
+The pace climbs from 11 m/s to 17.9 m/s after 30 seconds and 21.6 m/s after a minute, even with no earnings. Each ₦20,000 recovered adds more speed. Paired obstacles can appear after 95 metres. Rice throws start after 2.7 seconds and come more often as speed increases. Watch the landing ring and jump or change lanes.
 
-Every ₦400,000 of shared cash upgrades the ride one step from running to keke, SUV and extra escorts. Ten landed hits break a keke. Each SUV takes 40 damage. Breaking a vehicle pays ₦25,000 and reverses one step without resetting the next cash target.
+Shared cash unlocks a keke at ₦20,000, a black SUV at ₦40,000 and one escort at ₦60,000. The convoy never exceeds two vehicles. Further milestones increase speed without adding cars. The SUV throws rice more frequently, and both SUVs alternate throws at a faster rate when the escort joins. Ten landed hits break a keke. Each SUV takes 40 damage. Breaking a vehicle pays ₦25,000 and reverses one step. Upgrades earned during the three-second delay after a wreck arrive together, including any earned from the bonus.
 
 ## Run
 

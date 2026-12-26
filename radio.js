@@ -93,6 +93,12 @@ player.ontimeupdate=()=>{
 player.preload='none'
 tune(0,false)
 export const radio={
+  pauseForIntro(){
+    const resume=!player.paused
+    quiet()
+    player.pause()
+    return ()=>{if(resume)listen()}
+  },
   mute(value){muted=value;if(value)quiet();mix()},
   update(value){run=value}
 }

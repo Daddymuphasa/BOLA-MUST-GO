@@ -6,6 +6,7 @@ import {create,track,tick,act} from './sim.js'
 
 const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.png','turnaround.png','actors.js','reaction.wav','effects.js','radio.js','lagos.mp3'].map(f=>['/'+f,f]))
 files.set('/','index.html')
+files.set('/intro.mp3','intro.mp3')
 for(const name of ['three.module.min.js','three.core.min.js'])files.set('/'+name,'node_modules/three/build/'+name)
 for(const [font,w] of [['bangers',400],['barlow',700],['barlow-condensed',800]])
   files.set('/'+font+'.woff2','node_modules/@fontsource/'+font+'/files/'+font+'-latin-'+w+'-normal.woff2')

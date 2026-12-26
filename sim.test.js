@@ -53,8 +53,12 @@ test('jump clears a barrier but not a bus',()=>{
   assert.equal(p.bumps,1)
 })
 test('speed ramps early and keeps rising beyond the former 20 m/s ceiling',()=>{
-  assert.equal(chaseSpeed(0),9)
-  assert.ok(chaseSpeed(20)>9.7)
+  assert.equal(chaseSpeed(0),11)
+  assert.ok(chaseSpeed(20)>11.6)
+  assert.ok(chaseSpeed(0,30)>17)
+  assert.ok(chaseSpeed(0,60)>21)
+  assert.ok(chaseSpeed(0,120)>chaseSpeed(0,60))
+  assert.ok(chaseSpeed(400,60)>chaseSpeed(0,60)+6)
   assert.ok(chaseSpeed(400)>16)
   assert.ok(chaseSpeed(1000)>20)
   for(const cash of [2000,10000,24000,100000]){
@@ -62,11 +66,34 @@ test('speed ramps early and keeps rising beyond the former 20 m/s ceiling',()=>{
     assert.equal(chaseSpeed(cash+19),chaseSpeed(cash))
   }
 })
+test('without cash, rice and traffic intensify but every bag can still be jumped',()=>{
+  for(const seed of [1,45,117]){
+    const s=create([1],seed),p=s.players[0],road=track(seed)
+    s.t=0
+    let firstHalf=0,firstDistance=0
+    for(let i=1;i<=3600;i++){
+      const next=road.find(o=>o.clearLane!==undefined&&o.d>p.d)
+      if(next&&next.clearLane!==p.lane)act(s,p,next.clearLane>p.lane?'right':'left')
+      if(s.rice&&s.rice.d>p.d&&s.rice.d-p.d<p.speed*.36)act(s,p,'jump')
+      const count=s.throws
+      tick(s,road)
+      if(count!==s.throws){
+        assert.ok(s.rice.d-p.d>s.speed*.95)
+        assert.ok(road.every(o=>power[o.type]||Math.abs(o.d-s.rice.d)>=3.4))
+      }
+      if(i===1800){firstHalf=s.throws;firstDistance=s.d}
+    }
+    assert.ok(firstHalf>=8&&s.throws-firstHalf>firstHalf)
+    assert.ok(s.d-firstDistance>firstDistance*1.3)
+    assert.equal(p.crash,undefined)
+    assert.equal(s.ride,0)
+  }
+})
 test('endless road follows cash milestones and stays bounded across 15 minutes',()=>{
   const s=create([1],45),p=s.players[0],road=track(s.seed)
   s.t=0
   for(let i=1;i<=54000;i++){
-    s.cash=Math.floor(i/900)*400
+    s.cash=Math.floor(i/900)*20
     const next=road.find(o=>!power[o.type]&&o.d>p.d)
     if(next){
       const safe=[0,-1,1].find(l=>!road.some(o=>o.d===next.d&&o.lane===l))
@@ -76,17 +103,18 @@ test('endless road follows cash milestones and stays bounded across 15 minutes',
     tick(s,road)
     assert.equal(s.level,Math.floor(i/900))
     assert.equal(s.ride,Math.min(2,s.level))
+    assert.equal(s.escort,s.level>=3?1:0)
   }
-  assert.equal(s.escort,58);assert.ok(road.length<30);assert.ok(s.d>25000)
-  assert.ok(s.speed>35)
+  assert.equal(s.escort,1);assert.ok(road.length<30);assert.ok(s.d>22000)
+  assert.ok(s.speed>32)
   assert.ok(s.nextRice>s.t-5,'rice attacks continue on dense roads at high speed')
 })
 test('point blank brick removes weakened escort and pays a bounty',()=>{
   const s=create([1]),p=s.players[0]
-  s.t=45;s.cash=1200;s.level=3;s.ride=2;s.escort=1;s.armor=32;p.d=2.5;p.item='Brick'
+  s.t=45;s.cash=60;s.level=3;s.ride=2;s.escort=1;s.armor=32;p.d=2.5;p.item='Brick'
   act(s,p,'throw')
   for(let i=0;i<24;i++)tick(s,[])
-  assert.equal(s.escort,0);assert.equal(s.cash,1263);assert.equal(p.score,63)
+  assert.equal(s.escort,0);assert.equal(s.cash,123);assert.equal(p.score,63)
 })
 test('rice slows one player, timed jump recovers and closes the gap',()=>{
   const s=create([1,2]),[a,b]=s.players;s.t=0;b.x=b.lane=1
@@ -103,14 +131,14 @@ test('repeated missed recoveries lose the chase',()=>{
   assert.equal(s.end,'lost')
 })
 
-test('no timed upgrades, every 20k increases speed and 400k unlocks a full keke',()=>{
+test('no timed upgrades, every 20k increases speed and 20k unlocks a full keke',()=>{
   const s=create([1,2]),[a,b]=s.players
-  s.t=900;s.cash=399
+  s.t=900;s.cash=19
   tick(s,[])
   assert.equal(s.ride,0)
   assert.equal(chaseSpeed(19),chaseSpeed(0))
   for(let i=20;i<=4000;i+=20)assert.ok(chaseSpeed(i)>chaseSpeed(i-1))
-  assert.equal(s.speed,chaseSpeed(399))
+  assert.equal(s.speed,chaseSpeed(19,s.t))
   b.item='Stone';act(s,b,'throw')
   for(let i=0;i<23;i++)tick(s,[])
   assert.equal(s.ride,1);assert.equal(s.armor,10)
@@ -118,35 +146,85 @@ test('no timed upgrades, every 20k increases speed and 400k unlocks a full keke'
   act(s,a,'throw')
   for(let i=0;i<23;i++)tick(s,[])
   assert.equal(s.armor,10)
-  for(let i=1;i<=10;i++){
-    const p=i%2?a:b
-    p.cool=0;p.item=i%2?'Brick':'Egg'
-    act(s,p,'throw')
-    for(let j=0;j<23;j++)tick(s,[])
-    assert.equal(s.armor,10-i)
-    assert.equal(s.ride,i===10?0:1)
-  }
-  assert.equal(s.wrecks,1)
-  s.cash=799;tick(s,[]);assert.equal(s.ride,0)
-  s.cash=800;tick(s,[]);assert.equal(s.ride,1)
 })
-test('SUV and escort retain damage and downgrade to a ten-hit keke',()=>{
+test('every 20k is counted, including multiple thresholds in a single hit',()=>{
   const s=create([1]),p=s.players[0]
-  s.t=0;s.cash=1200;tick(s,[])
+  s.t=0;s.cash=20;tick(s,[])
+  assert.equal(s.ride,1)
+  s.cash=40;tick(s,[])
+  assert.equal(s.ride,2)
+  assert.equal(s.escort,0)
+  s.cash=59;p.d=s.d+3;p.item='Brick'
+  act(s,p,'throw')
+  for(let i=0;i<14;i++)tick(s,[])
+  assert.equal(s.cash,59)
+  tick(s,[])
+  assert.equal(s.cash,97)
   assert.equal(s.escort,1)
-  for(let i=1;i<=4;i++){
-    p.d=s.d+3;p.cool=0;p.item='Stone';act(s,p,'throw')
-    for(let j=0;j<23;j++)tick(s,[])
-    assert.equal(s.armor,[0,20,40,20,10][i])
+  assert.equal(s.armor,8)
+})
+test('coordinated hits strip the escort, SUV and keke before reinforcements',()=>{
+  const s=create([1,2,3,4])
+  s.t=0;s.cash=60;tick(s,[])
+  assert.equal(s.escort,1)
+  function volley(n){
+    for(const p of s.players.slice(0,n)){
+      assert.equal(p.cool,0)
+      p.d=s.d+3;p.item='Stone'
+      act(s,p,'throw')
+    }
+    for(let j=0;j<36;j++)tick(s,[])
   }
-  assert.equal(s.ride,1);assert.equal(s.escort,0)
+  volley(4)
+  assert.equal(s.ride,1);assert.equal(s.escort,0);assert.equal(s.armor,10)
+  volley(4);volley(4);volley(1)
+  assert.equal(s.ride,1);assert.equal(s.armor,1)
+  volley(1)
+  assert.equal(s.ride,0);assert.equal(s.wrecks,3)
+  for(let j=0;j<150;j++)tick(s,[])
+  assert.equal(s.ride,0)
+  for(let j=0;j<15;j++)tick(s,[])
+  assert.equal(s.level,Math.floor(s.cash/20))
+  assert.equal(s.escort,1)
+})
+test('SUVs throw more often and the second car alternates without overlapping bags',()=>{
+  function count(ride,escort){
+    const s=create([1]),p=s.players[0]
+    Object.assign(s,{t:0,ride,escort})
+    for(let i=0;i<3600;i++){
+      const last=s.rice
+      if(last&&last.d>p.d&&last.d-p.d<p.speed*.36)act(s,p,'jump')
+      tick(s,[])
+      if(s.rice&&s.rice!==last){
+        assert.ok(!last||p.d>last.d)
+        assert.equal(s.rice.fromEscort,!!escort&&s.throws%2===0)
+      }
+    }
+    assert.equal(p.crash,undefined)
+    return s.throws
+  }
+  const foot=count(0,0),suv=count(2,0),convoy=count(2,1)
+  assert.ok(suv>foot&&convoy>suv)
+})
+test('cash beyond the convoy cap adds speed without healing or banking more cars',()=>{
+  const s=create([1])
+  s.t=0;s.cash=60;tick(s,[])
+  const speed=s.speed
+  s.armor=8;s.cash=10000;tick(s,[])
+  assert.ok(s.speed>speed)
+  assert.equal(s.escort,1)
+  assert.equal(s.armor,8)
+  assert.equal(s.level,500)
+  s.escort=0
+  tick(s,[])
+  assert.equal(s.escort,0)
 })
 test('all convoy positions clear buses and fences, including dense double rows',()=>{
   for(let seed=1;seed<=5;seed++){
     const road=track(seed)
     for(let d=0;d<10000;d+=.5){
       road.extend(d)
-      for(let i=0;i<=10;i++){
+      for(let i=0;i<=1;i++){
         const rear=d+6.6+i*5.65,lane=drivingLane(road,rear)
         for(const row of road){
           if(power[row.type]||rear+4.1<row.d||rear>row.d+(row.type==='Bus'?4:.25))continue

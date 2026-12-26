@@ -1,6 +1,58 @@
 import * as T from './three.module.min.js'
 import {actor} from './actors.js'
-import {grabTime,lead,drivingLane,strideRate} from './sim.js'
+import {grabTime,lead,drivingLane,strideRate,throwTime} from './sim.js'
+
+// Bake the tiny prints into solid colour faces. No font fallback, mipmap
+// averaging or sunset fog can wash out the glyphs, even on a low-res canvas.
+function printedPanel(width,height,money){
+  const glyphs={
+    R:['11110','11011','11011','11110','11100','11010','11011'],
+    I:['111','010','010','010','010','010','111'],
+    C:['01111','11000','11000','11000','11000','11000','01111'],
+    E:['11111','11000','11000','11110','11000','11000','11111'],
+    '₦':['0110010','0110010','1111111','0101010','1111111','0100110','0100110']
+  }
+  const cols=money?25:26,rows=11
+  const pixels=Array.from({length:rows},()=>Array(cols).fill(money?0x003b27:0x530e12))
+  const rect=(x,y,w,h,c)=>{
+    for(let j=y;j<y+h;j++)pixels[j].fill(c,x,x+w)
+  }
+  rect(1,1,cols-2,9,money?0x38db70:0xd61221)
+  if(money){
+    rect(8,1,9,9,0xa6ff90)
+    for(const x of [2,18]){
+      rect(x,2,5,7,0x008649)
+      rect(x+1,4,3,3,0xc1ff82)
+    }
+  }
+  let left=money?9:2
+  for(const letter of (money?'₦':'RICE')){
+    const glyph=glyphs[letter]
+    glyph.forEach((line,y)=>{
+      for(let x=0;x<line.length;x++)if(line[x]==='1')pixels[y+2][left+x]=money?0x003b27:0xfffcea
+    })
+    left+=glyph[0].length+1
+  }
+  const vertices=[],colours=[],indices=[],colour=new T.Color()
+  pixels.forEach((row,j)=>{
+    for(let x=0,end;x<cols;x=end){
+      end=x+1
+      while(end<cols&&row[end]===row[x])end++
+      const a=(x/cols-.5)*width,b=(end/cols-.5)*width
+      const top=(.5-j/rows)*height,bottom=top-height/rows
+      const base=vertices.length/3
+      vertices.push(a,top,0,a,bottom,0,b,bottom,0,b,top,0)
+      colour.setHex(row[x])
+      for(let k=0;k<4;k++)colours.push(colour.r,colour.g,colour.b)
+      indices.push(base,base+1,base+2,base,base+2,base+3)
+    }
+  })
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colours,3))
+  geometry.setIndex(indices)
+  return new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,fog:false,toneMapped:false,side:T.DoubleSide}))
+}
 function item(g,type){
   if(type==='Bus'){bus(node(g,0,0,-1.9));return}
   if(type==='Fence'){
@@ -41,34 +93,20 @@ export async function build(canvas){
   const runners=[1,2,3,4].map(i=>actor(scene,i,face))
   const cast=[boss,...runners]
   const keke=getaway(scene,true),suv=getaway(scene,false)
-  const fleet=[keke,suv,...Array.from({length:10},()=>suv.clone())]
-  scene.add(...fleet.slice(2))
+  const escort=suv.clone()
+  scene.add(escort)
+  const fleet=[keke,suv,escort]
   const sack=node(scene)
   part(sack,0xffefd1,0,0,0,1.08,1.04,.8,ball)
   part(sack,0xfaf0d2,0,.49,0,.46,.21,.33,cyl)
   part(sack,0xd73121,0,.405,0,.5,.085,.38,cyl)
-  const label=document.createElement('canvas')
-  label.width=256;label.height=122
-  const riceInk=label.getContext('2d')
-  riceInk.fillStyle='#be2418';riceInk.fillRect(0,0,256,122)
-  riceInk.fillStyle='#fff9da';riceInk.font='900 88px Arial';riceInk.textAlign='center'
-  riceInk.fillText('RICE',128,93)
-  const stamp=new T.CanvasTexture(label);stamp.colorSpace=T.SRGBColorSpace
-  const badge=new T.Mesh(new T.PlaneGeometry(.84,.4),new T.MeshBasicMaterial({map:stamp}))
-  badge.position.z=.408;sack.add(badge)
+  const badge=printedPanel(1.02,.44,false)
+  scene.add(badge)
   const warning=new T.Mesh(new T.RingGeometry(.69,.78,32),new T.MeshBasicMaterial({color:0xff5124}))
   warning.rotation.x=-Math.PI/2;scene.add(warning)
   let pool={},counts={}
-  const bill=document.createElement('canvas')
-  bill.width=128;bill.height=64
-  const pen=bill.getContext('2d')
-  pen.fillStyle='#85ec8a';pen.fillRect(0,0,128,64)
-  pen.lineWidth=5;pen.strokeStyle=pen.fillStyle='#0c623d';pen.strokeRect(5,5,118,54)
-  pen.font='900 48px Arial';pen.textAlign='center';pen.fillText('₦',64,49)
-  for(const x of [22,106]){pen.beginPath();pen.arc(x,32,8,0,Math.PI*2);pen.fill()}
-  const noteMap=new T.CanvasTexture(bill);noteMap.colorSpace=T.SRGBColorSpace
-  const paper=new T.PlaneGeometry(.42,.21),paperMat=new T.MeshBasicMaterial({map:noteMap,side:T.DoubleSide})
-  const notes=new T.InstancedMesh(paper,paperMat,144)
+  const bill=printedPanel(.54,.265,true)
+  const notes=new T.InstancedMesh(bill.geometry,bill.material,192)
   const chips=new T.InstancedMesh(ball,new T.MeshBasicMaterial(),72)
   notes.frustumCulled=chips.frustumCulled=false
   scene.add(notes,chips)
@@ -93,7 +131,12 @@ export async function build(canvas){
       if(a<0||a>1.4)continue
       if(!origins.has(hit.seq))origins.set(hit.seq,boss.bag(new T.Vector3()))
       origin.copy(origins.get(hit.seq))
-      const count=Math.ceil(hit.gross*.7)+2
+      if(!preview){
+        // Scatter above the roof and towards the runner, outside the car body.
+        origin.y=Math.max(origin.y,boss.g.position.y+1.35)
+        origin.z+=.44
+      }
+      const count=Math.min(16,Math.ceil(hit.gross*.55)+2)
       for(let i=0;i<count;i++){
         const q=i*2.39+hit.seq*1.71
         const stolen=i<hit.grab&&!hit.saved
@@ -124,9 +167,12 @@ export async function build(canvas){
           }
           piece.scale.setScalar((lure?1.38:1.04)*Math.min(1,(life-a)*5))
         }
-        piece.rotation.set(.49*Math.sin(q+9*a),.84*Math.sin(q+6*a),q+a*5)
+        piece.quaternion.copy(camera.quaternion)
+        piece.rotateZ(.62*Math.sin(q+a*6))
+        piece.rotateX(.45*Math.sin(q+9*a))
+        piece.rotateY(.54*Math.sin(q+6*a))
         piece.updateMatrix()
-        notes.setMatrixAt(notes.count++,piece.matrix)
+        if(notes.count<notes.instanceMatrix.count)notes.setMatrixAt(notes.count++,piece.matrix)
       }
       if(a<.29)for(let i=0;i<8;i++){
         const phi=i*Math.PI/4+hit.seq
@@ -214,7 +260,7 @@ export async function build(canvas){
   })
   const positions=new Map()
   function roadView(d){
-    sack.visible=warning.visible=false
+    sack.visible=badge.visible=warning.visible=false
     dust.count=debris.count=0;fleet.forEach(v=>v.visible=false)
     city.position.z=(d%36+36)%36
     boards.forEach((b,i)=>b.position.z=((d+18*i)%72+72)%72-63)
@@ -299,8 +345,8 @@ export async function build(canvas){
       r.pose(rx,rz,t<0?t:p.stride+extra*strideRate(p.speed),p.jump,p.stun,p.shot?t-p.shot.t:0,
         T.MathUtils.clamp((smooth-p.lane)*1.5,-1,1),0,0,spit,0,0,p.fallen?t-p.fallTime:0,p.fallen?0:Math.min(1,Math.max(0,(p.speed-9)/15)+p.boost*.45))
       if(own&&!p.jump&&!p.fallen)footfalls(rx,rz,t,dust.count/6)
-      if(p.shot&&t-p.shot.t>.098){
-        let a=Math.min(1,(t-p.shot.t-.098)/.262),g=fetchItem(p.shot.type,true)
+      if(p.shot&&t-p.shot.t>.065){
+        let a=Math.min(1,(t-p.shot.t-.065)/(throwTime-.065)),g=fetchItem(p.shot.type,true)
         const height=1.7+1.27*Math.sin(Math.PI*p.jump/.79)
         g.position.set((rx+(spit?0:.36))*(1-a)+(p.shot.amount?bx:p.shot.x*2.5)*a,
           height*(1-a)+(s.ride?1.98:1.55)*a+(spit?1:4)*a*(1-a),(rz-.48)*(1-a)-gap*a)
@@ -311,19 +357,8 @@ export async function build(canvas){
     const [recoil,greed,yell]=reaction(result,t)
     const look=t>0?Math.max(yell*.91,Math.pow(Math.max(0,Math.sin(t*1.4)),10))*(1-greed):0
     const age=s.rice?t-s.rice.t:10
-    const wind=T.MathUtils.smoothstep(age,0,.42)*(1-T.MathUtils.smoothstep(age,.46,.83))
+    const wind=s.rice?.fromEscort?0:T.MathUtils.smoothstep(age,0,.22)*(1-T.MathUtils.smoothstep(age,.25,.56))
     boss.pose(bx,-gap,s.ride?0:t,!s.ride&&obstacle ? .395+(obstacle.d-d-gap)*.088 : 0,0,0,(bx-s.boss*2.5)*.24,recoil,Math.max(look,wind*.87),false,Math.max(greed,wind),yell)
-    if(s.rice&&d<s.rice.d+.65){
-      const u=T.MathUtils.smoothstep(age,.45,1.17)
-      const x=s.rice.lane*2.5,z=d-s.rice.d
-      sack.visible=true
-      boss.hand(sack.position)
-      sack.position.lerp(anchor.set(x,.52,z),u)
-      sack.position.y+=Math.sin(u*Math.PI)*1.62
-      sack.rotation.z=Math.sin(u*Math.PI*2)*.55
-      warning.visible=true;warning.position.set(x,.042,z)
-      warning.scale.setScalar(1+.12*Math.sin(age*19))
-    }
     if(s.ride){
       const car=s.ride===1?keke:suv
       car.visible=true
@@ -339,15 +374,33 @@ export async function build(canvas){
       boss.g.position.y=(car===keke?.86:.95)+car.position.y
       boss.g.position.z-=(car===keke?.83:1.36)
       boss.g.scale.setScalar(.79)
-      for(let i=0;i<Math.min(10,s.escort);i++){
-        const escort=fleet[i+2]
+      if(s.ride===2&&s.escort){
         escort.visible=true
-        const offset=(i+1)*5.65,position=rear+offset
+        const offset=5.65,position=rear+offset
         const lane=drivingLane(road,position)
         escort.rotation.y=.16*(lane-drivingLane(road,position+1))
         escort.position.set(lane*2.5,0,-gap-offset)
       }
     }else boss.g.scale.setScalar(1.155)
+    if(s.rice&&d<s.rice.d+.65){
+      const u=T.MathUtils.smoothstep(age,.24,.78)
+      const x=s.rice.lane*2.5,z=d-s.rice.d
+      sack.visible=true
+      if(s.rice.fromEscort&&escort.visible){
+        sack.position.copy(escort.position)
+        sack.position.z-=.55
+      }else boss.hand(sack.position)
+      if(s.ride)sack.position.y=Math.max(2.45,sack.position.y)
+      sack.position.lerp(anchor.set(x,.52,z),u)
+      sack.position.y+=Math.sin(u*Math.PI)*1.62
+      sack.rotation.z=Math.sin(u*Math.PI*2)*.55
+      badge.visible=true
+      badge.quaternion.copy(camera.quaternion)
+      badge.position.set(0,0,.425).applyQuaternion(camera.quaternion).add(sack.position)
+      badge.scale.setScalar(Math.min(1.42,1+Math.max(0,-z-5)*.025))
+      warning.visible=true;warning.position.set(x,.042,z)
+      warning.scale.setScalar(1+.12*Math.sin(age*19))
+    }
     if(!s.ride&&!obstacle)footfalls(bx,-gap,t,dust.count/6)
     if(solo){
       for(let i=1;i<=2;i++){

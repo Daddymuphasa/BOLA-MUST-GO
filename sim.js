@@ -6,11 +6,15 @@ export function impact(type,aligned){
   const grab=aligned?0:Math.round(gross*.25)
   return {type,damage,gross,grab,amount:gross-grab}
 }
-export const dt=1/60, lead=6.6, upgradeCash=400,kekeHits=10
-// Cash is measured in thousands. Logarithmic growth keeps adding speed
-// even after long runs, with the strongest gains in the opening stages.
-export const speedStep=20
-export const chaseSpeed=cash=>9+5.6*Math.log1p(Math.floor(cash/speedStep)/7)
+export const dt=1/60, lead=6.6, upgradeCash=20,kekeHits=10,throwTime=.25
+// Time drives the chase even when nobody scores. Cash is in thousands and
+// adds a separate boost, so wrecking a vehicle never resets either curve.
+export const speedStep=upgradeCash
+export function chaseSpeed(cash,seconds=0){
+  const t=Math.max(0,seconds)
+  return 11+12*(1-Math.exp(-t/44))+2.1*Math.log1p(t/50)
+    +5.1*Math.log1p(Math.floor(cash/speedStep)/7)
+}
 // At sprint speed, lengthen the stride instead of spinning the legs faster.
 export const strideRate=speed=>speed<=10?speed/10:1+.56*(1-Math.exp(-(speed-10)/11))
 
@@ -42,7 +46,7 @@ export function track(seed){
     while(d<distance+100){
       const lane=i?rand(3)-1:0
       // Seeded by distance so clients generate identical lanes between snapshots.
-      const pressure=1-Math.exp(-Math.max(0,d-125)/1000)
+      const pressure=1-Math.exp(-Math.max(0,d-95)/750)
       if(i%2===0)road.push({d,lane,type:Object.keys(power)[(i/2)%5]})
       else if(rand(100)<Math.round(93*pressure)){
         // Stagger the exits. Even double buses always leave a clear lane.
@@ -54,7 +58,7 @@ export function track(seed){
         if(open===lane)open=lane===0?(rand(2)?1:-1):0
         road.push({d,lane,clearLane:open,type:rand(100)<30+35*pressure?'Bus':'Fence'})
       }
-      d+=15-6.9*pressure
+      d+=13.5-5.4*pressure
       i++
     }
   }
@@ -62,9 +66,9 @@ export function track(seed){
   return road
 }
 export function create(ids,seed=Math.floor(Math.random()*1e8)){
-  return {seed,t:-3,d:0,level:0,ride:0,escort:0,armor:0,wrecks:0,cash:0,boss:0,next:4,turn:0,drops:[],serial:0,snatched:0,
-    rice:null,nextRice:5,throws:0,speed:9,
-    players:ids.map(id=>({id,d:0,speed:9,stride:0,recover:0,fatigue:0,slow:0,boost:0,x:0,lane:0,item:'',jump:0,stun:0,cool:0,score:0,hits:0,bumps:0,fallen:false,shot:null}))}
+  return {seed,t:-3,d:0,level:0,ride:0,escort:0,armor:0,reinforceAt:0,wrecks:0,cash:0,boss:0,next:4,turn:0,drops:[],serial:0,snatched:0,
+    rice:null,nextRice:2.7,throws:0,speed:chaseSpeed(0),
+    players:ids.map(id=>({id,d:0,speed:chaseSpeed(0),stride:0,recover:0,fatigue:0,slow:0,boost:0,x:0,lane:0,item:'',jump:0,stun:0,cool:0,score:0,hits:0,bumps:0,fallen:false,shot:null}))}
 }
 export function act(s,p,key){
   if(!p||p.fallen||s.end||s.t<0)return
@@ -90,9 +94,9 @@ export function tick(s,road){
   s.t+=dt
   if(s.t<0)return
   road.extend?.(s.d)
-  const paceBase=chaseSpeed(s.cash)
+  const paceBase=chaseSpeed(s.cash,s.t)
   // Hazard intervals must stay positive even as the chase keeps speeding up.
-  const pressure=1-Math.exp(-(paceBase-9)/7)
+  const pressure=1-Math.exp(-(paceBase-chaseSpeed(0))/8)
   s.speed=paceBase
   s.d+=dt*s.speed
   const ahead=road.filter(o=>!power[o.type]&&o.d-s.d-lead>-.8&&o.d-s.d-lead<Math.min(15,s.speed*.73))
@@ -106,18 +110,31 @@ export function tick(s,road){
     s.next=s.t+3.6-2*pressure
   }
   const active=s.players.filter(p=>!p.fallen)
+  if(s.rice&&active.every(p=>p.d>s.rice.d+.65))s.rice=null
   if(active.length&&s.t>=s.nextRice&&!s.rice){
     const target=active[s.throws%active.length]
-    const landing=target.d+paceBase*1.48
-    // Keep an approach clear so a jump or sidestep is always possible.
-    // Leave space on both sides without reserving the entire gap at high speed.
-    if(!road.some(o=>!power[o.type]&&Math.abs(o.d-landing)<Math.min(5.5,paceBase*.36))){
-      s.rice={t:s.t,lane:target.lane,d:landing}
-      s.nextRice=s.t+7.3-4.3*pressure
-      s.throws++
+    // Aim just beyond a blocked landing instead of skipping an attack.
+    // The minimum row spacing is 16.2 m, leaving room between two rows.
+    const aim=target.d+paceBase*(1.34-.24*pressure)
+    const clearance=Math.min(5.5,paceBase*.3)
+    const row=road.find(o=>!power[o.type]&&Math.abs(o.d-aim)<clearance)
+    const landing=row?row.d+clearance:aim
+    // Later throws alternate between the current lane and the exit the
+    // runner is likely to take. Lock the aim at wind-up so it can be dodged.
+    let lane=target.lane
+    if(pressure>.6&&Math.floor(s.throws/active.length)%2){
+      for(const o of road){
+        if(o.d>target.d&&o.d<landing&&o.clearLane!==undefined&&o.lane===lane)
+          lane=o.clearLane
+      }
     }
+    // One warning at a time. The second SUV takes alternate throws.
+    s.rice={t:s.t,lane,d:landing,fromEscort:!!s.escort&&s.throws%2===1}
+    const interval=3.95-2.1*pressure
+    const factor=s.escort ? .58 : s.ride===2 ? .75 : 1
+    s.nextRice=s.t+Math.max(1.35,interval*factor)
+    s.throws++
   }
-  if(s.rice&&active.every(p=>p.d>s.rice.d+3))s.rice=null
   // Only award the secure share up front. A follow-up frees the rest
   // for the original thrower, even when another runner made the save.
   while(s.drops.length && s.t-s.drops[0].t>1.45)s.drops.shift()
@@ -134,13 +151,14 @@ export function tick(s,road){
     p.speed+=(desired-p.speed)*dt*6
     p.d=Math.min(s.d+lead-3.85,p.d+p.speed*dt)
     p.stride+=dt*strideRate((p.d-before)/dt)
-    p.x+=Math.max(-dt*5,Math.min(dt*5,p.lane-p.x))
+    const laneStep=dt*Math.max(5,paceBase/6)
+    p.x+=Math.max(-laneStep,Math.min(laneStep,p.lane-p.x))
     for(let k of ['jump','stun','cool','slow','boost','recover'])p[k]=Math.max(0,p[k]-dt)
     if(s.rice&&before<s.rice.d&&p.d>=s.rice.d&&Math.abs(s.rice.lane-p.x)<.54){
       if(p.jump<.12||p.jump>.7){p.fatigue=Math.min(14,p.fatigue+2);p.crash={type:'Rice',t:s.t};p.slow=1.85;p.recover=1.46;p.boost=0}
       else p.boost=.6
     }
-    if(p.shot&&s.t-p.shot.t>=.36){
+    if(p.shot&&s.t-p.shot.t>=throwTime-1e-8){
       p.result={...p.shot,t:s.t}
       if(p.shot.amount){
         for(const drop of s.drops){
@@ -157,6 +175,9 @@ export function tick(s,road){
             if(s.escort)s.escort--
             else s.ride--
             s.wrecks++
+            // The bounty itself crosses a milestone. Let the wreck matter
+            // before sending every reinforcement earned during the respite.
+            s.reinforceAt=s.t+3
             s.armor=s.ride===1?kekeHits:s.ride?40:0
             if(!s.ride)s.boss=Math.round(s.boss)
             p.score+=25;s.cash+=25
@@ -195,11 +216,22 @@ export function tick(s,road){
     if(dodged&&!collided&&!p.stun&&!p.slow)p.boost=Math.max(p.boost,.35)
   }
   // Resolve the whole frame before upgrading so the unlocking hit isn't charged twice.
-  while(s.cash>=(s.level+1)*upgradeCash){
+  const earned=Math.floor(s.cash/upgradeCash)
+  while(s.t>=s.reinforceAt&&s.level<earned){
+    // Consume milestones at capacity. They still boost speed, but aren't
+    // reserved as replacement cars after a wreck.
+    if(s.escort){
+      s.level=earned
+      break
+    }
     s.level++
-    if(s.ride<2)s.ride++
-    else s.escort++
-    if(s.escort<=1)s.armor=s.ride===1?kekeHits:40
+    if(s.ride<2){
+      s.ride++
+      s.armor=s.ride===1?kekeHits:40
+    }else{
+      // Reinforcements join behind the current target without healing it.
+      s.escort=1
+    }
     s.boss=drivingLane(road,s.d+lead)
   }
   if(s.players.every(p=>p.fallen||s.d+lead-p.d>=19))s.end='lost'
