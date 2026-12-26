@@ -1,10 +1,12 @@
 # Bola Must Go!
 
-An original, fictional Lagos arcade chase. Recover ₦100,000 per player over a 620 m route. The two extra solo runners are visual crowd members. In multiplayer, each connected runner contributes to the same target.
+An endless, fictional Lagos arcade chase. Stay close for stronger hits and bigger payouts. After a trip or rice hit, press Jump when Recover appears to sprint back into range. Your second collision with a bus or fence ends your run. Rice does not count. Teammates continue until everyone has fallen or is at least 19 m behind. The two extra solo runners are visual crowd members.
+
+Every 15 seconds he upgrades from running to a keke, then a black SUV, then one extra escort every 15 seconds. Breaking each 40 HP vehicle pays ₦25,000 and reverses one step without resetting the clock.
 
 ## Run
 
-Use Node.js 22 or newer. Run `npm ci`, then `npm start` and open [localhost:3000](http://localhost:3000). Set the PORT environment variable to use a different port. Use a WebGL 2 browser. The cover, fonts and Three.js are served locally.
+Use Node.js 22 or newer. Run `npm ci`, then `npm start` and open [localhost:4173](http://localhost:4173). Set the PORT environment variable to use a different port. Use a WebGL 2 browser. The cover, fonts and Three.js are served locally.
 
 ## Play
 
@@ -31,7 +33,7 @@ Move with A/D or left/right. Jump with W or up. Tap Space to throw the held obje
 
 ## Multiplayer
 
-Choose Multiplayer and Create room. Give the five-digit code to up to three friends using the same server. They choose Multiplayer, enter the code and select Join room. The host starts the run. For testing on a second device, use the host's LAN address and port on a reachable private network. A localhost address only works on the host itself.
+Choose Multiplayer and Create room. Give the five-digit code to up to three friends using the same server. They choose Multiplayer, enter the code and select Join room. Each guest selects Ready up. The host can start when all guests are ready. For testing on a second device, use the host's LAN address and port on a reachable private network. A localhost address only works on the host itself.
 
 The Node server simulates at 60 ticks per second and sends room snapshots at 20 Hz. Rooms are transient and close when everyone leaves. Personal bests are per browser. Internet play needs a reachable Node server with WebSocket upgrades and HTTPS. Use a single instance for the in-memory rooms. This development build has no accounts, durable leaderboards, reconnects or public matchmaking.
 

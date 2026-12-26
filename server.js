@@ -4,7 +4,7 @@ import {WebSocketServer} from 'ws'
 import {randomInt} from 'node:crypto'
 import {create,track,tick,act} from './sim.js'
 
-const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.png','turnaround.png','actors.js','reaction.wav','effects.js'].map(f=>['/'+f,f]))
+const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.png','turnaround.png','actors.js','reaction.wav','effects.js','radio.js','lagos.mp3'].map(f=>['/'+f,f]))
 files.set('/','index.html')
 for(const name of ['three.module.min.js','three.core.min.js'])files.set('/'+name,'node_modules/three/build/'+name)
 for(const [font,w] of [['bangers',400],['barlow',700],['barlow-condensed',800]])
@@ -15,7 +15,7 @@ const app=createServer(async(req,res)=>{
   try{
     const data=await readFile(new URL(file,import.meta.url))
     const ext=file.split('.').pop()
-    res.writeHead(200,{'Content-Type':{js:'text/javascript',html:'text/html',css:'text/css',png:'image/png',woff2:'font/woff2',wav:'audio/wav'}[ext],
+    res.writeHead(200,{'Content-Type':{js:'text/javascript',html:'text/html',css:'text/css',png:'image/png',woff2:'font/woff2',wav:'audio/wav',mp3:'audio/mpeg'}[ext],
       'Cache-Control':/png|woff2|min.js/.test(file)?'public,max-age=86400':'no-cache'})
     res.end(data)
   }catch{res.writeHead(500).end()}
@@ -24,7 +24,7 @@ const rooms=new Map()
 const wss=new WebSocketServer({server:app,maxPayload:512})
 function send(c,data){if(c.readyState===1&&c.bufferedAmount<65536)c.send(JSON.stringify(data))}
 function lobby(r){
-  r.members.forEach((c,i)=>send(c,{kind:'lobby',id:c.id,code:r.code,host:i===0,ids:r.members.map(m=>m.id)}))
+  r.members.forEach((c,i)=>send(c,{kind:'lobby',id:c.id,code:r.code,host:i===0,ready:r.members.filter((m,j)=>!j||m.ready).map(m=>m.id),ids:r.members.map(m=>m.id)}))
 }
 wss.on('connection',c=>{
   let room
@@ -46,7 +46,10 @@ wss.on('connection',c=>{
       }else return
       c.id=[1,2,3,4].find(id=>!room.members.some(x=>x.id===id))
       room.members.push(c);lobby(room)
-    }else if(m.kind==='start'&&room.members[0]===c&&!room.s&&room.members.length>=2){
+    }else if(m.kind==='ready'&&!room.s&&room.members[0]!==c){
+      c.ready=m.ready===true
+      lobby(room)
+    }else if(m.kind==='start'&&room.members[0]===c&&!room.s&&room.members.length>=2&&room.members.slice(1).every(m=>m.ready)){
       room.s=create(room.members.map(x=>x.id));room.road=track(room.s.seed)
     }else if(m.kind==='act'&&room.s){
       act(room.s,room.s.players.find(p=>p.id===c.id),m.key)
@@ -60,7 +63,6 @@ wss.on('connection',c=>{
     else{
       let s=room.s
       s.players=s.players.filter(p=>p.id!==c.id)
-      s.goal=Math.max(s.cash+1,Math.round(s.cash+(s.goal-s.cash)*s.players.length/(s.players.length+1)))
     }
   })
 })
@@ -77,5 +79,4 @@ setInterval(()=>{
     }
   }
 },8)
-app.listen(process.env.PORT||3000,()=>console.log('Bola Must Go on port '+app.address().port))
-
+app.listen(process.env.PORT||4173,()=>console.log('Bola Must Go on port '+app.address().port))

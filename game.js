@@ -1,4 +1,5 @@
-import {create,track,tick,act,dt,finish,impact,power,grabTime} from './sim.js'
+import {radio} from './radio.js'
+import {create,track,tick,act,dt,vehicle,multiplier,lead,stageTime,impact,power,grabTime} from './sim.js'
 import {soundBank,burst} from './effects.js'
 const $=id=>document.getElementById(id)
 const panel=$('panel'),canvas=document.createElement('canvas')
@@ -26,7 +27,7 @@ function beep(hz,end,len=.11){
   o.connect(v).connect(audio.destination);o.start();o.stop(t+len)
 }
 $('audio').onclick=()=>{
-  muted=!muted;if(muted)bank?.stop()
+  muted=!muted;radio.mute(muted);if(muted)bank?.stop()
   $('audio').querySelector('use').setAttribute('href',muted?'#silent':'#sound');beep(330,690)
 }
 function modal(title,html,buttons){
@@ -40,12 +41,12 @@ function modal(title,html,buttons){
 function home(){
   bank?.stop();$('burst').hidden=true
   viewing=false;$('viewer').hidden=true
-  playing=false;paused=false;cancelAnimationFrame(raf)
+  radio.update(null);playing=false;paused=false;cancelAnimationFrame(raf)
   if(ws){ws.onclose=null;ws.onmessage=null;ws.close();ws=null}
   panel.close();canvas.hidden=$('hud').hidden=true;$('home').hidden=false
 }
 $('help').onclick=()=>modal('How to play',
-  '<p>Recover <b>₦100,000 per runner</b> before Chief Bola escapes at 620 m.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe or use the buttons.</p><p><b>Space or tap</b> · Throw. Empty hands? Spit in his lane.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
+  '<p>Endless chase · Every 15 seconds he upgrades. Break each 40 HP vehicle to push him back one step until he runs again. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Press Jump when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe or use the buttons.</p><p><b>Space or tap</b> · Throw. Empty hands? Spit in his lane.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
 async function prepare(next){
   beep(290,640)
   if(!draw){
@@ -113,8 +114,23 @@ function connect(code){
     if(m.kind==='error'){home();multiplayer('Room full, missing or already running.');return}
     if(m.kind==='lobby'){
       id=m.id
-      modal('Room '+m.code,'<p>Share this code with your crew.</p><p>'+m.ids.map(i=>'Runner '+i+(i===id?' (you)':'')).join(' · ')+'</p>',
-      [[m.host?'Start chase':'Waiting for host',m.host&&m.ids.length>1?()=>ws.send('{"kind":"start"}'):null,'primary'],['Leave room',home]])
+      const ready=m.ready.includes(id)
+      const canStart=m.ids.length>1&&m.ready.length===m.ids.length
+      const slots=Array.from({length:4},(_,i)=>{
+        const runner=m.ids[i]
+        if(!runner)return '<li class="empty">Open slot</li>'
+        const label=!i?'Host':m.ready.includes(runner)?'Ready':'Waiting'
+        return '<li>Runner '+runner+(runner===id?' (you)':'')+'<strong>'+label+'</strong></li>'
+      }).join('')
+      const action=m.host
+        ?[canStart?'Start chase':m.ids.length===1?'Waiting for players':'Waiting for crew',canStart?()=>ws.send('{"kind":"start"}'):null,'primary']
+        :[ready?'Cancel ready':'Ready up',()=>ws.send(JSON.stringify({kind:'ready',ready:!ready})),'primary']
+      modal('Room '+m.code,'<p>'+m.ids.length+'/4 runners · Share the code with friends</p><ul class="roster">'+slots+'</ul>',
+        [action,['Copy room code',async e=>{
+          const button=e.currentTarget
+          try{await navigator.clipboard.writeText(m.code);button.textContent='Copied!'}
+          catch{button.textContent='Room code '+m.code}
+        },'green'],['Leave room',home]])
     }
     if(m.kind==='state'){
       if(!playing)begin(m.s)
@@ -128,7 +144,7 @@ function begin(state){
   s=state;road=track(s.seed);previous={};notice=0;lag=0;playing=true;paused=false
   $('pause').textContent=ws?'×':'Ⅱ'
   $('label').textContent=ws?'Team':'Recovered'
-  $('cash').max=s.goal;$('track').max=finish
+  $('cash').max=40;$('track').max=stageTime
   last=stamp=performance.now()
   raf=requestAnimationFrame(loop)
 }
@@ -154,6 +170,7 @@ document.addEventListener('keydown',e=>{
     if(e.code==='ArrowLeft')showCharacter(castId-1)
     return
   }
+  if(e.target.closest?.("#fm"))return
   if(!playing||e.repeat||panel.open)return
   e.preventDefault()
   if(['Escape','KeyP'].includes(e.code))stop()
@@ -187,10 +204,11 @@ function loop(now){
     lag+=elapsed
     while(lag>=dt){tick(s,road);lag-=dt}
   }
-  const p=s.players.find(r=>r.id===id)
+  if(ws)road.extend(s.d)
+  radio.update(s);const p=s.players.find(r=>r.id===id)
   if(s.end)endDelay+=elapsed
   const extra=s.end?endDelay:ws?Math.max(0,Math.min(.08,(now-stamp)/1000)):lag
-  const spot=draw(s,road,id,s.t+extra,s.d+(s.t>0?extra*(9+s.d*.007):0),elapsed,selected)
+  const spot=draw(s,road,id,s.t+extra,s.d,elapsed,selected)
   for(const hit of s.drops){
     if(hit.seq>serial){
       serial=hit.seq
@@ -208,27 +226,49 @@ function loop(now){
   if(call!==previous.call&&call)beep(call==='Oya!'?750:430,300)
   $('call').textContent=call
   if(p.item&&p.item!==previous.item)say(p.item+' · '+power[p.item]+' DMG',510,1200)
-  if(p.stun&&!previous.stun)say('Wahala! Stumbled',150,42)
+  if(p.bumps>previous.bumps)say(p.fallen?'Down!':'Last chance!',160,55)
+  if((p.fallen&&!previous.fallen||p.stun&&!previous.stun)&&!muted)bank?.cue('Trip')
   if(p.jump&&!previous.jump)beep(220,620)
   if(p.shot&&!previous.shot)beep(480,95)
   if(p.result&&!p.result.amount&&p.result.t!==previous.result?.t)say('Miss! Match his lane',130,65)
   if(s.t>=notice||s.t<0)$('toast').textContent=''
-  previous={...p,call}
-  $('money').textContent=amount(s.cash)+' / '+s.goal+'k'
-  $('cash').max=s.goal;$('cash').value=s.cash
-  $('dist').textContent=Math.max(0,Math.ceil(finish-s.d))+' m'
-  $('track').value=s.d
+  const remaining=Math.ceil(stageTime-Math.max(0,s.t-s.level*stageTime))
+  $('money').textContent=amount(s.cash)
+  $('cash').value=s.armor
+  $('dist').textContent=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
+  $('track').value=stageTime-remaining
+  const gap=s.d+lead-p.d
+  const danger=s.rice&&s.rice.d>p.d&&Math.abs(s.rice.lane-p.x)<.65
+  const ready=p.recover>0&&p.stun<.55&&p.slow<1.53
+  if(!muted){
+    if(p.slow&&!previous.slow)bank?.cue('Rice')
+    if(s.rice&&s.rice.t!==previous.riceTime)bank?.cue('Dash',.31)
+    if(s.level>0&&s.level!==previous.level)bank?.cue('Motor')
+    if(p.boost>1.5&&previous.ready)bank?.cue('Dash')
+    if(!p.jump&&!p.stun&&Math.floor(p.stride*4)!==Math.floor(previous.stride*4))bank?.cue('Step',.12)
+  }
+  if(ready&&!previous.ready)beep(390,980)
+  if(p.boost>1.5&&previous.ready)beep(170,1050,.39)
+  if(s.level>0&&s.level!==previous.level){say(vehicle(s.ride)+' · Level '+(s.level+1),110,660)}
+  if(s.wrecks>previous.wrecks)say((s.escort<previous.escort?'Escort down':vehicle(s.ride))+'! +₦25,000',950,180)
+  const status=ready?'RECOVER!':danger?'Rice! Dodge':p.slow?'Slowed':p.stun?'Tripped':p.boost?'Sprint':vehicle(s.ride)
+  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · '+s.escort+' escorts':'')+' · '+s.armor+' HP':'')
+  $('pace').dataset.mode=danger||p.slow||ready?'danger':p.boost?'fast':''
+  $('jump').textContent=ready?'Recover':'Jump'
+  previous={...p,riceTime:s.rice?.t,call,ready,level:s.level,escort:s.escort,wrecks:s.wrecks}
+  if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
   $('throw').textContent=p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit'
   $('throw').style.opacity=p.cool>0?.64:1
-  if(s.end){
-    if(hit&&s.t+extra-hit.t<1.17)return
+  if(s.end||p.fallen){
+    if(p.fallen&&s.t+extra-p.fallTime<1.45)return
+    if(!p.fallen&&hit&&s.t+extra-hit.t<1.17)return
     $('burst').hidden=true
-    playing=false;cancelAnimationFrame(raf)
+    radio.update(null);playing=false;cancelAnimationFrame(raf)
     if(ws){ws.onclose=null;ws.close();ws=null}
     best=Math.max(best,p.score);localStorage.bolaBest=best;$('best').textContent=amount(best)
     beep(s.end==='won'?350:240,s.end==='won'?1080:55,.45)
-    modal(s.end==='won'?'Cash recovered!':'He got away!',
-      '<p><b>'+amount(s.cash)+'</b> recovered of '+amount(s.goal)+'</p><p>He grabbed back '+amount(s.snatched)+'</p><p>'+Math.floor(s.d)+' m · '+p.hits+' hits · '+p.bumps+' stumbles</p>'+
+    modal(p.fallen?'Game over!':s.end==='won'?'Cash recovered!':'He got away!',
+      (p.fallen?'<p>Two collisions. You fell!</p>':'')+'<p><b>'+amount(s.cash)+'</b> recovered'+'</p><p>He grabbed back '+amount(s.snatched)+'</p><p>'+Math.floor(p.d)+' m · '+p.hits+' hits · '+p.bumps+' stumbles</p>'+
       s.players.map(r=>'<p>Runner '+r.id+(r===p?' (you)':'')+' · '+amount(r.score)+'</p>').join(''),
       [[$('label').textContent==='Team'?'Multiplayer':'Run again',$('label').textContent==='Team'?()=>multiplayer():solo,'primary'],['Main menu',home]])
   }

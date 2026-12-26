@@ -52,16 +52,112 @@ test('jump clears a barrier but not a bus',()=>{
   for(let i=0;i<25;i++)tick(s,[{d:2,type:'Fence',lane:0},{d:3,type:'Bus',lane:0}])
   assert.equal(p.bumps,1)
 })
-test('an idle player loses, an active team can win',()=>{
-  for(let active of [false,true]){
-    const s=create([1,2],45),road=track(s.seed)
-    for(let i=0;i<4500&&!s.end;i++){
-      if(active)for(let p of s.players){
-        if(p.lane!==s.boss)act(s,p,s.boss>p.lane?'right':'left')
-        act(s,p,'throw')
-      }
-      tick(s,road)
+test('endless road upgrades and stays bounded across 15 minutes',()=>{
+  const s=create([1],45),p=s.players[0],road=track(s.seed)
+  s.t=0
+  for(let i=1;i<=54000;i++){
+    const next=road.find(o=>!power[o.type]&&o.d>p.d)
+    if(next){
+      const safe=[0,-1,1].find(l=>!road.some(o=>o.d===next.d&&o.lane===l))
+      if(safe!==p.lane)act(s,p,safe>p.lane?'right':'left')
     }
-    assert.equal(s.end,active?'won':'lost')
+    if(p.recover)act(s,p,'jump')
+    tick(s,road)
+    assert.equal(s.level,Math.floor(i/900))
+    assert.equal(s.ride,Math.min(2,s.level))
+  }
+  assert.equal(s.escort,58);assert.ok(road.length<30);assert.ok(s.d>10000)
+})
+test('point blank brick removes weakened escort and pays a bounty',()=>{
+  const s=create([1]),p=s.players[0]
+  s.t=45;s.level=3;s.ride=2;s.escort=1;s.armor=32;p.d=2.5;p.item='Brick'
+  act(s,p,'throw')
+  for(let i=0;i<24;i++)tick(s,[])
+  assert.equal(s.escort,0);assert.equal(s.cash,63)
+})
+test('rice slows one player, timed jump recovers and closes the gap',()=>{
+  const s=create([1,2]),[a,b]=s.players;s.t=0;b.x=b.lane=1
+  s.rice={t:-1,lane:0,d:.1}
+  for(let i=0;i<35;i++)tick(s,[])
+  assert.ok(a.d<b.d&&a.slow>0&&!b.slow)
+  act(s,a,'jump');assert.ok(a.boost&&!a.slow)
+  for(let i=0;i<90;i++)tick(s,[])
+  assert.ok(a.d>b.d)
+})
+test('repeated missed recoveries lose the chase',()=>{
+  const s=create([1],45),road=track(45)
+  for(let i=0;i<3600&&!s.end;i++)tick(s,road)
+  assert.equal(s.end,'lost')
+})
+
+test('stones strip escort, SUV and keke without resetting the next minute',()=>{
+  const s=create([1]),p=s.players[0]
+  s.t=44.99;s.level=2;s.ride=2;s.armor=40
+  tick(s,[])
+  assert.equal(s.escort,1)
+  for(const ride of [2,1,0]){
+    for(const hp of [20,0]){
+      p.d=s.d+3;p.item='Stone';p.cool=0
+      act(s,p,'throw')
+      for(let i=0;i<23;i++)tick(s,[])
+      if(hp)assert.equal(s.armor,hp)
+    }
+    assert.equal(s.ride,ride)
+    assert.equal(s.armor,ride?40:0)
+  }
+  assert.equal(s.wrecks,3)
+  s.t=59.99
+  tick(s,[])
+  assert.equal(s.ride,1)
+  assert.equal(s.level,4)
+})
+
+test('late roads tighten and keep a route open on both clients',()=>{
+  for(let seed=1;seed<=20;seed++){
+    const road=track(seed),client=track(seed)
+    let early=0,late=0,pairs=0
+    for(let d=0;d<=10000;d+=50){
+      road.extend(d)
+      client.extend(d+25)
+      client.extend(d+50)
+      const rows=new Map()
+      for(const o of road){
+        if(power[o.type]||o.d<d||o.d>=d+50)continue
+        if(!rows.has(o.d))rows.set(o.d,[])
+        rows.get(o.d).push(o.lane)
+      }
+      for(const lanes of rows.values()){
+        assert.ok(lanes.length<=2)
+        assert.equal(new Set(lanes).size,lanes.length)
+        if(d<1000)early++
+        if(d>=9000){late++;if(lanes.length===2)pairs++}
+      }
+      road.extend(d+50)
+      assert.deepEqual([...road],[...client])
+    }
+    assert.ok(late>early*1.4 && pairs>late/2)
+  }
+})
+
+test('second collision ends a solo run or eliminates only the fallen teammate',()=>{
+  for(const ids of [[1],[1,2]]){
+    const s=create(ids),[p,b]=s.players
+    s.t=0
+    if(b)b.lane=b.x=1
+    tick(s,[{d:.01,lane:0,type:'Bus'}])
+    assert.equal(p.bumps,1)
+    assert.ok(!s.end&&!p.fallen)
+    for(let i=0;i<65;i++)tick(s,[])
+    tick(s,[{d:p.d+.01,lane:0,type:'Fence'}])
+    assert.ok(p.fallen)
+    assert.equal(p.speed,0)
+    assert.equal(!!s.end,!b)
+    act(s,p,'jump');act(s,p,'throw')
+    assert.ok(!p.jump&&!p.shot)
+    if(b){
+      const before=b.d
+      tick(s,[])
+      assert.ok(b.d>before)
+    }
   }
 })

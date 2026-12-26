@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
-const address='ws://127.0.0.1:'+(process.env.PORT||3000)
+const address='ws://127.0.0.1:'+(process.env.PORT||4173)
 const host=new WebSocket(address),guest=new WebSocket(address)
 const send=(c,kind,fields={})=>c.send(JSON.stringify({kind,...fields}))
 function until(c,check){
@@ -20,6 +20,11 @@ try{
   send(guest,'join',{code})
   const lobby=await until(host,m=>m.ids?.length===2)
   assert.equal(lobby.host,true)
+  assert.deepEqual(lobby.ready,[lobby.id])
+  send(host,'start')
+  send(guest,'ready',{ready:true})
+  const waiting=await until(host,m=>m.kind==='lobby'&&m.ready.length===2)
+  assert.deepEqual(waiting.ready,waiting.ids)
   send(host,'start')
   await until(host,m=>m.s?.t>0)
   send(host,'act',{key:'throw'});send(guest,'act',{key:'throw'})
@@ -29,9 +34,9 @@ try{
   send(host,'act',{key:'right'})
   await until(host,m=>m.s?.players[0].x===1)
   send(host,'act',{key:'throw'})
-  const grabs=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.snatched===2)))
+  const grabs=await Promise.all([host,guest].map(c=>until(c,m=>m.s?.snatched>0)))
   for(const frame of grabs){
-    assert.equal(frame.s.cash,10)
+    assert.equal(frame.s.cash,6+frame.s.drops.at(-1).amount);assert.equal(frame.s.cash,grabs[0].s.cash)
     assert.equal(frame.s.drops.at(-1).caught,true)
   }
   console.log('Both players saw the same hits, off-lane grab and net team total.')

@@ -1,7 +1,6 @@
 import * as T from './three.module.min.js'
 import {actor} from './actors.js'
-import {grabTime} from './sim.js'
-const gap=6.6
+import {grabTime,lead} from './sim.js'
 function item(g,type){
   if(type==='Bus'){bus(node(g,0,0,-1.9));return}
   if(type==='Fence'){
@@ -41,6 +40,24 @@ export async function build(canvas){
   const city=street(scene),boss=actor(scene,0,face)
   const runners=[1,2,3,4].map(i=>actor(scene,i,face))
   const cast=[boss,...runners]
+  const keke=getaway(scene,true),suv=getaway(scene,false)
+  const fleet=[keke,suv,...Array.from({length:10},()=>suv.clone())]
+  scene.add(...fleet.slice(2))
+  const sack=node(scene)
+  part(sack,0xffefd1,0,0,0,1.08,1.04,.8,ball)
+  part(sack,0xfaf0d2,0,.49,0,.46,.21,.33,cyl)
+  part(sack,0xd73121,0,.405,0,.5,.085,.38,cyl)
+  const label=document.createElement('canvas')
+  label.width=256;label.height=122
+  const riceInk=label.getContext('2d')
+  riceInk.fillStyle='#be2418';riceInk.fillRect(0,0,256,122)
+  riceInk.fillStyle='#fff9da';riceInk.font='900 88px Arial';riceInk.textAlign='center'
+  riceInk.fillText('RICE',128,93)
+  const stamp=new T.CanvasTexture(label);stamp.colorSpace=T.SRGBColorSpace
+  const badge=new T.Mesh(new T.PlaneGeometry(.84,.4),new T.MeshBasicMaterial({map:stamp}))
+  badge.position.z=.408;sack.add(badge)
+  const warning=new T.Mesh(new T.RingGeometry(.69,.78,32),new T.MeshBasicMaterial({color:0xff5124}))
+  warning.rotation.x=-Math.PI/2;scene.add(warning)
   let pool={},counts={}
   const bill=document.createElement('canvas')
   bill.width=128;bill.height=64
@@ -177,7 +194,8 @@ export async function build(canvas){
   })
   const positions=new Map()
   function roadView(d){
-    dust.count=0
+    sack.visible=warning.visible=false
+    dust.count=0;fleet.forEach(v=>v.visible=false)
     city.position.z=(d%36+36)%36
     boards.forEach((b,i)=>b.position.z=((d+18*i)%72+72)%72-63)
     for(let a of Object.values(pool))for(let g of a)g.visible=false
@@ -188,7 +206,7 @@ export async function build(canvas){
   function preview(i,t,angle,hit){
     roadView(t*7)
     if(camera.fov!==50){camera.fov=50;camera.updateProjectionMatrix()}
-    const r=cast[i]
+    const r=cast[i];boss.g.scale.setScalar(1.155)
     r.g.visible=true
     const [kick,greed,yell]=reaction(hit,t)
     r.pose(0,0,t,0,0,0,0,kick,0,false,greed,yell)
@@ -214,8 +232,11 @@ export async function build(canvas){
     }
     if(t<previousTime-.5){positions.clear();origins.clear();cx=bx=0}
     previousTime=t
-    roadView(t<0?t*9:d)
     let me=s.players.find(p=>p.id===id),ease=1-Math.exp(-elapsed*12)
+    const extra=t>0&&!s.end?Math.max(0,t-s.t):0
+    d=me.d+extra*me.speed
+    const gap=s.d+lead+s.speed*extra-d
+    roadView(t<0?t*9:d)
     cx+=(me.x*1.14-cx)*ease
     bx+=(s.boss*2.5-bx)*ease
     const intro=T.MathUtils.smoothstep(t,-1.72,-.09),angle=.29*(t+2.6)*(1-intro)+Math.PI*intro
@@ -224,11 +245,12 @@ export async function build(canvas){
     camera.up.set(roll,1,0)
     camera.position.set(cx+Math.sin(angle)*range,T.MathUtils.lerp(1.92,slim?4.2:3.48,intro)+Math.sin(intro*Math.PI)*1.13+.018*Math.sin(t*26),
       -gap*(1-intro)-Math.cos(angle)*range)
-    camera.lookAt(cx*.26,1.94-.96*intro,-gap+intro*1.2)
-    const obstacle=road.find(o=>Math.abs(o.d-d-gap)<4.2&&Math.abs(o.lane*2.5-bx)<1.45&&['Bus','Fence'].includes(o.type))
+    camera.lookAt(cx*.26,1.94-.96*intro,-lead+intro*1.2)
+    const obstacle=road.find(o=>Math.abs(o.d-d-gap)<4.2&&Math.abs(o.lane*2.5-bx)<1.45&&o.type==='Fence')
     boss.g.visible=true
     for(let o of road){
       let z=d-o.d
+      if(me.fallen&&Math.abs(z)<2&&Math.abs(o.lane-me.x)<.65)continue
       if(t<-.5||z< -57||z>5||z>0&&o.type!=='Bus'&&o.type!=='Fence'||z>0&&o.type==='Bus'&&Math.abs(o.lane-me.x)<.65)continue
       const g=fetchItem(o.type),pickup=o.type!=='Bus'&&o.type!=='Fence'
       g.position.set(o.lane*2.5,pickup?1.06+.14*Math.sin(t*5+o.d):0,z)
@@ -243,25 +265,59 @@ export async function build(canvas){
       const x=positions.get(p.id)??p.x
       const smooth=x+(p.x-x)*(1-Math.exp(-elapsed*28))
       positions.set(p.id,smooth)
-      const rx=smooth*2.5+(own?0:(p.id%2?-1:1)),rz=own?0:.45+(p.id%3)*.51
+      const rx=smooth*2.5+(own?0:(p.id%2?-1:1)),rz=own?0:d-p.d-extra*p.speed
       const spit=p.shot?.type==='Spit'
-      r.pose(rx,rz,t,p.jump,p.stun,p.shot?t-p.shot.t:0,
-        T.MathUtils.clamp((smooth-p.lane)*1.5,-1,1),0,0,spit)
-      if(own&&!p.jump)footfalls(rx,rz,t,dust.count/6)
+      r.pose(rx,rz,t<0?t:p.stride+extra*p.speed/10,p.jump,p.stun,p.shot?t-p.shot.t:0,
+        T.MathUtils.clamp((smooth-p.lane)*1.5,-1,1),0,0,spit,0,0,p.fallen?t-p.fallTime:0,p.fallen?0:Math.min(1,Math.max(0,(p.speed-9)/15)+p.boost*.45))
+      if(own&&!p.jump&&!p.fallen)footfalls(rx,rz,t,dust.count/6)
       if(p.shot&&t-p.shot.t>.098){
         let a=Math.min(1,(t-p.shot.t-.098)/.262),g=fetchItem(p.shot.type,true)
         const height=1.7+1.27*Math.sin(Math.PI*p.jump/.79)
         g.position.set((rx+(spit?0:.36))*(1-a)+(p.shot.amount?bx:p.shot.x*2.5)*a,
-          height*(1-a)+1.55*a+(spit?1:4)*a*(1-a),(rz-.48)*(1-a)-gap*a)
+          height*(1-a)+(s.ride?1.98:1.55)*a+(spit?1:4)*a*(1-a),(rz-.48)*(1-a)-gap*a)
         g.scale.setScalar(spit?.28:.65)
         g.rotation.x=a*10
       }
     }
     const [recoil,greed,yell]=reaction(result,t)
     const look=t>0?Math.max(yell*.91,Math.pow(Math.max(0,Math.sin(t*1.4)),10))*(1-greed):0
-    boss.pose(bx,-gap,t,obstacle ? .395+(obstacle.d-d-gap)*.088 : 0,0,0,(bx-s.boss*2.5)*.24,recoil,look,false,greed,yell)
-    if(!obstacle)footfalls(bx,-gap,t,dust.count/6)
-    if(obstacle?.type==='Bus')boss.g.position.y=1.6*Math.sin(Math.PI*(obstacle.d-d-gap+4.2)/8.4)
+    const age=s.rice?t-s.rice.t:10
+    const wind=T.MathUtils.smoothstep(age,0,.42)*(1-T.MathUtils.smoothstep(age,.46,.83))
+    boss.pose(bx,-gap,s.ride?0:t,!s.ride&&obstacle ? .395+(obstacle.d-d-gap)*.088 : 0,0,0,(bx-s.boss*2.5)*.24,recoil,Math.max(look,wind*.87),false,Math.max(greed,wind),yell)
+    if(s.rice&&d<s.rice.d+.65){
+      const u=T.MathUtils.smoothstep(age,.45,1.17)
+      const x=s.rice.lane*2.5,z=d-s.rice.d
+      sack.visible=true
+      boss.hand(sack.position)
+      sack.position.lerp(anchor.set(x,.52,z),u)
+      sack.position.y+=Math.sin(u*Math.PI)*1.62
+      sack.rotation.z=Math.sin(u*Math.PI*2)*.55
+      warning.visible=true;warning.position.set(x,.042,z)
+      warning.scale.setScalar(1+.12*Math.sin(age*19))
+    }
+    if(s.ride){
+      const car=s.ride===1?keke:suv
+      car.visible=true
+      const steer=bx-2.5*s.boss
+      car.position.set(bx,.014*Math.sin(t*21),-gap)
+      car.rotation.y=-.062*steer
+      car.rotation.x=.007*Math.sin(t*14)+.023*recoil
+      if(car===suv){
+        for(const lamp of suv.children)if(lamp.name==='beacon')
+          lamp.material.emissiveIntensity=Math.sin(t*13)*lamp.position.x>0?2.4:.08
+      }
+      car.rotation.z=.025*(bx-2.5*s.boss)+recoil*.068
+      boss.g.position.y=(car===keke?.86:.95)+car.position.y
+      boss.g.position.z-=(car===keke?.83:1.36)
+      boss.g.scale.setScalar(.79)
+      for(let i=0;i<Math.min(10,s.escort);i++){
+        const escort=fleet[i+2]
+        escort.visible=true
+        escort.rotation.y=.035*Math.cos(i+t)
+        escort.position.set((i%2?1:-1)*2.46+.2*Math.sin(i+t),0,-gap-5.3-5.5*Math.floor(i/2))
+      }
+    }else boss.g.scale.setScalar(1.155)
+    if(!s.ride&&!obstacle)footfalls(bx,-gap,t,dust.count/6)
     if(solo){
       for(let i=1;i<=2;i++){
         const other=runners[(playerIndex+i)%4]
@@ -352,3 +408,101 @@ function street(scene){
   return g
 }
 
+// Chamfer the corners and taper the upper panels without extra materials.
+function coachwork(taper){
+  const geo=new T.BoxGeometry(1,1,1,8,2,8),p=geo.attributes.position
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    const corner=Math.max(0,Math.abs(x)+Math.abs(z)-.87)
+    p.setXYZ(i,(x-Math.sign(x)*corner*.38)*(1-taper*(y+.5)),y,
+      (z-Math.sign(z)*corner*.38)*(1-taper*(y+.5)))
+  }
+  geo.computeVertexNormals()
+  return geo
+}
+const hull=coachwork(.025),glass=coachwork(.16)
+function getaway(scene,keke){
+  const g=node(scene),paint=keke?0xffaf00:0x101827
+  const w=keke?1.52:2.08,d=keke?2.36:3.92
+  const chrome=0xbfcbd7,rubber=0x10101b,window=0x243b52
+  const panel=(c,y,z,width,height,length,geo=hull)=>part(g,c,0,y,z,width,height,length,geo)
+  panel(rubber,.35,-d*.46,w-.18,.23,d*.88)
+  panel(paint,.76,-d*.5,w,.85,d)
+  panel(keke?0xde6506:0x394659,1.12,-d*.5,w+.02,.055,d+.025)
+  panel(rubber,.36,.025,w+.035,.2,.17)
+  panel(chrome,.415,.105,w-.07,.048,.045)
+  panel(0x111627,.63,.036,.69,.27,.078)
+  if(keke){
+    // Curved vinyl canopy, split rear curtain, side openings and mesh vents.
+    panel(0x211c28,1.49,-.13,1.48,.68,.26)
+    panel(window,1.54,.009,1.08,.36,.022)
+    panel(0x678094,1.685,.026,1.01,.026,.015)
+    panel(rubber,1.84,-1.03,1.59,.23,2.18,glass)
+    panel(0x454052,1.975,-1.04,1.32,.07,1.84)
+    panel(gold,1.75,-1.04,1.6,.035,2.2)
+    panel(window,1.4,-1.98,1.31,.72,.07).rotation.x=.29
+    panel(rubber,1.01,-.63,1.32,.32,.29)
+    for(let i=0;i<4;i++)panel(ink,.83+i*.066,.017,.83,.035,.038)
+    panel(emerald,.495,.026,1.44,.053,.04)
+    panel(gold,.73,-2.36,.71,.64,.34,glass)
+    part(g,rubber,0,.313,-2.38,.63,.19,.63,cyl).rotation.z=Math.PI/2
+  }else{
+    panel(window,1.46,-1.52,2,.69,2.98,glass)
+    panel(paint,1.826,-1.54,1.8,.13,2.69)
+    panel(paint,1.795,-.21,1.88,.085,.38)
+    panel(0xff251a,1.76,-.003,.85,.047,.03)
+    panel(0x57738b,1.64,-.099,1.59,.034,.027)
+    panel(chrome,.944,.036,1.74,.052,.059)
+    panel(0x990c24,1.037,.041,1.69,.048,.056)
+    part(g,chrome,0,1.04,.087,.134,.134,.042,cyl).rotation.x=1.57
+    part(g,ink,.2,1.28,-.027,.69,.032,.035).rotation.z=.15
+    panel(rubber,1.925,-.63,1.25,.1,.33)
+  }
+  for(const s of [-1,1]){
+    for(const z of keke?[-.51]:[-.68,-3.18]){
+      const x=s*(w/2-.046),r=keke?.292:.37
+      for(const [offset,c,size] of [[0,rubber,2*r],[.03,chrome,r*1.35],[.045,ink,r],[.06,chrome,r*.42]])
+        part(g,c,x+s*offset,r,z,size,.254,size,cyl).rotation.z=Math.PI/2
+      part(g,rubber,x,.24,z+r,.245,.37,.045)
+    }
+    const edge=s*w*.398
+    if(keke){
+      for(const z of [-.32,-1.87])part(g,chrome,s*.674,1.46,z,.058,.66,.058)
+      part(g,ink,s*.735,1.47,-.28,.09,.65,.41)
+      part(g,rubber,s*.74,1.49,-1.82,.05,.38,.05).rotation.z=s*.74
+      part(g,ink,s*.866,1.62,-1.82,.18,.16,.09,ball)
+      part(g,rubber,edge,.809,.031,.2,.46,.085)
+      for(const [i,c] of [cream,0xff1a19,0xff8200].entries())
+        part(g,c,edge,.674+i*.134,.081,.153,.104,.035)
+    }else{
+      part(g,paint,s*.874,1.474,-.14,.152,.713,.15).rotation.z=s*.18
+      part(g,chrome,s*.724,1.925,-1.51,.075,.09,2.38)
+      for(const z of [-1.17,-2.02])part(g,paint,s*.929,1.45,z,.089,.64,.117).rotation.z=s*.22
+      for(const z of [-.84,-2.19])part(g,chrome,s*1.022,1.01,z,.039,.045,.268)
+      part(g,paint,s*1.092,1.34,-2.61,.334,.14,.18,ball)
+      part(g,rubber,edge,.965,.042,.32,.39,.09)
+      for(const y of [.874,1.07])part(g,0xff1925,edge,y,.099,.302,.073,.03)
+      part(g,0xff3926,s*.944,.977,.097,.072,.235,.03)
+      part(g,cream,edge,.975,.091,.156,.036,.025)
+      part(g,chrome,s*.662,.233,.068,.254,.103,.15)
+      part(g,rubber,s*.662,.233,.148,.207,.066,.025)
+    }
+  }
+  batch(g)
+  const shade=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x120e22,transparent:true,opacity:.57,depthWrite:false}))
+  shade.rotation.x=-Math.PI/2;shade.position.set(0,.035,-d*.48);shade.scale.set(w*.72,d*.61,1);g.add(shade)
+  const plate=document.createElement('canvas');plate.width=256;plate.height=80
+  const ctx=plate.getContext('2d')
+  ctx.fillStyle='#fffae2';ctx.fillRect(0,0,256,80)
+  ctx.fillStyle='#046043';ctx.textAlign='center';ctx.font='bold 20px Arial';ctx.fillText('L A G O S',128,21)
+  ctx.fillStyle='#132843';ctx.font='900 52px Arial';ctx.fillText(keke?'EKO  03':'VIP  001',128,69)
+  const map=new T.CanvasTexture(plate);map.colorSpace=T.SRGBColorSpace
+  const tag=new T.Mesh(new T.PlaneGeometry(.61,.2),new T.MeshBasicMaterial({map}))
+  tag.position.set(0,.63,.08);g.add(tag)
+  if(!keke)for(const side of [-1,1]){
+    const color=side<0?0xff1736:0x007aff
+    const light=new T.Mesh(box,new T.MeshLambertMaterial({color,emissive:color}))
+    light.name='beacon';light.position.set(side*.31,2.039,-.63);light.scale.set(.57,.135,.285);g.add(light)
+  }
+  return g
+}

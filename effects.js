@@ -60,6 +60,21 @@ export function foley(type,rate=32000){
       noise(.051,.128,.85,3600)
       for(let j=0;j<7;j++)tone(.047+rand()*.047,380+rand()*450,182,.07,.17)
       break
+    case 'Rice':
+      noise(0,.27,1.3,790);tone(0,148,44,.34,.8)
+      for(let i=0;i<60;i++)noise(.04+rand()*.32,.019,.15,7500)
+      break
+    case 'Trip':
+      noise(0,.32,.82,2700);tone(.02,190,47,.23,.6);noise(.145,.26,.68,1300)
+      break
+    case 'Dash':
+      for(let i=0;i<8;i++)noise(i*.026,.22,.11+i*.05,900+700*i)
+      break
+    case 'Step':
+      noise(0,.083,.46,1600);tone(0,156,64,.082,.48);break
+    case 'Motor':
+      for(let i=0;i<19;i++){tone(i*.022,112+i*7,60,.107,.33);noise(i*.022,.06,.24,860)}
+      break
     case 'Snatch':
       for(const t of [0,.054,.092])noise(t,.095,.34,8400,1700)
       tone(.055,870,270,.109,.24)
@@ -75,7 +90,7 @@ export function soundBank(ctx){
   const limit=ctx.createDynamicsCompressor()
   limit.threshold.value=-7;limit.ratio.value=8;limit.attack.value=.002;limit.release.value=.12
   bus.connect(limit).connect(ctx.destination)
-  for(const type of [...Object.keys(power),'Snatch']){
+  for(const type of [...Object.keys(power),'Snatch','Dash','Rice','Trip','Step','Motor']){
     const samples=foley(type)
     bank[type]=ctx.createBuffer(1,samples.length,32000)
     bank[type].copyToChannel(samples,0)
@@ -97,6 +112,7 @@ export function soundBank(ctx){
       previousHit=now
       if(now-voiceAt>.55&&bank.voice){play('voice',.78,.025);voiceAt=now}
     },
+    cue(type,volume=.45){play(type,volume)},
     grab(){play('Snatch',.55)},
     stop(){for(const src of active)src.stop();voiceAt=previousHit=-1}
   }
