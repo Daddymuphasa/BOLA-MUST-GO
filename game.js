@@ -1,5 +1,5 @@
 import {radio} from './radio.js'
-import {create,track,tick,act,dt,vehicle,multiplier,lead,stageTime,impact,power,grabTime} from './sim.js'
+import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,kekeHits,impact,power,grabTime,chaseSpeed,speedStep} from './sim.js'
 import {soundBank,burst} from './effects.js'
 const $=id=>document.getElementById(id)
 const panel=$('panel'),canvas=document.createElement('canvas')
@@ -46,7 +46,7 @@ function home(){
   panel.close();canvas.hidden=$('hud').hidden=true;$('home').hidden=false
 }
 $('help').onclick=()=>modal('How to play',
-  '<p>Endless chase · Every 15 seconds he upgrades. Break each 40 HP vehicle to push him back one step until he runs again. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Press Jump when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe or use the buttons.</p><p><b>Space or tap</b> · Throw. Empty hands? Spit in his lane.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
+  '<p>Endless chase · Every ₦20k speeds up the chase. Every ₦400k recovered by the team upgrades his ride. Land 10 hits to break the keke. Each SUV takes 40 damage. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Press Jump when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe or use the buttons.</p><p><b>Space or tap</b> · Throw. Empty hands? Spit in his lane.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
 async function prepare(next){
   beep(290,640)
   if(!draw){
@@ -144,7 +144,7 @@ function begin(state){
   s=state;road=track(s.seed);previous={};notice=0;lag=0;playing=true;paused=false
   $('pause').textContent=ws?'×':'Ⅱ'
   $('label').textContent=ws?'Team':'Recovered'
-  $('cash').max=40;$('track').max=stageTime
+  $('track').max=upgradeCash
   last=stamp=performance.now()
   raf=requestAnimationFrame(loop)
 }
@@ -221,27 +221,30 @@ function loop(now){
     }
   }
   const hit=s.drops.at(-1)
-  burst($('burst'),hit,hit?s.t+extra-hit.t:0,spot)
+  const crashAge=p.crash?s.t+extra-p.crash.t:Infinity
+  if(crashAge<.8)burst($('burst'),{...p.crash,seq:p.crash.t,damage:6,caption:p.fallen?'DOWN!':p.crash.type==='Rice'?'SLOWED':'LAST CHANCE'},crashAge*1.46,{x:.48,y:.65})
+  else burst($('burst'),hit,hit?s.t+extra-hit.t:0,spot)
   const call=s.t<0?Math.ceil(-s.t):s.t<.55?'Oya!':''
   if(call!==previous.call&&call)beep(call==='Oya!'?750:430,300)
   $('call').textContent=call
   if(p.item&&p.item!==previous.item)say(p.item+' · '+power[p.item]+' DMG',510,1200)
   if(p.bumps>previous.bumps)say(p.fallen?'Down!':'Last chance!',160,55)
-  if((p.fallen&&!previous.fallen||p.stun&&!previous.stun)&&!muted)bank?.cue('Trip')
+  if(p.crash&&p.crash.t!==previous.crash?.t&&!muted)bank?.cue(p.crash.type,.62)
   if(p.jump&&!previous.jump)beep(220,620)
   if(p.shot&&!previous.shot)beep(480,95)
   if(p.result&&!p.result.amount&&p.result.t!==previous.result?.t)say('Miss! Match his lane',130,65)
   if(s.t>=notice||s.t<0)$('toast').textContent=''
-  const remaining=Math.ceil(stageTime-Math.max(0,s.t-s.level*stageTime))
+  const target=(s.level+1)*upgradeCash
   $('money').textContent=amount(s.cash)
+  $('cash').max=s.ride===1?kekeHits:40
   $('cash').value=s.armor
-  $('dist').textContent=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')
-  $('track').value=stageTime-remaining
+  $('cash').hidden=!s.ride
+  $('dist').textContent='₦'+target+'k'
+  $('track').value=s.cash%upgradeCash
   const gap=s.d+lead-p.d
   const danger=s.rice&&s.rice.d>p.d&&Math.abs(s.rice.lane-p.x)<.65
   const ready=p.recover>0&&p.stun<.55&&p.slow<1.53
   if(!muted){
-    if(p.slow&&!previous.slow)bank?.cue('Rice')
     if(s.rice&&s.rice.t!==previous.riceTime)bank?.cue('Dash',.31)
     if(s.level>0&&s.level!==previous.level)bank?.cue('Motor')
     if(p.boost>1.5&&previous.ready)bank?.cue('Dash')
@@ -249,13 +252,15 @@ function loop(now){
   }
   if(ready&&!previous.ready)beep(390,980)
   if(p.boost>1.5&&previous.ready)beep(170,1050,.39)
+  if(previous.cash!==undefined&&Math.floor(previous.cash/speedStep)<Math.floor(s.cash/speedStep)&&!p.fallen&&crashAge>.8&&notice<=s.t)
+    say('Pace up! · '+chaseSpeed(s.cash).toFixed(1)+' m/s',420,740)
   if(s.level>0&&s.level!==previous.level){say(vehicle(s.ride)+' · Level '+(s.level+1),110,660)}
   if(s.wrecks>previous.wrecks)say((s.escort<previous.escort?'Escort down':vehicle(s.ride))+'! +₦25,000',950,180)
   const status=ready?'RECOVER!':danger?'Rice! Dodge':p.slow?'Slowed':p.stun?'Tripped':p.boost?'Sprint':vehicle(s.ride)
-  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · '+s.escort+' escorts':'')+' · '+s.armor+' HP':'')
+  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · '+s.escort+' escorts':'')+' · '+s.armor+(s.ride===1?' hits left':' HP'):'')
   $('pace').dataset.mode=danger||p.slow||ready?'danger':p.boost?'fast':''
   $('jump').textContent=ready?'Recover':'Jump'
-  previous={...p,riceTime:s.rice?.t,call,ready,level:s.level,escort:s.escort,wrecks:s.wrecks}
+  previous={...p,cash:s.cash,riceTime:s.rice?.t,call,ready,level:s.level,escort:s.escort,wrecks:s.wrecks}
   if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
   $('throw').textContent=p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit'
   $('throw').style.opacity=p.cool>0?.64:1

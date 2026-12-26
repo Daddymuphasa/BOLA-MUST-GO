@@ -50,7 +50,7 @@ function report(){
     'Traffic update. Yellow buses are blocking the road. Jump the barriers, but steer around the buses.',
     'Sports desk. The Eko runners are training for the cash chase. A straight throw earns a three thousand naira bonus.'
   ]
-  const line=run&&run.t>=0?'Chase update. '+run.cash*1000+' naira recovered. '+'Getaway status. '+vehicle(run.level)+'. Escorts remaining, '+run.escort+'.':bulletins[edition++%bulletins.length]
+  const line=run&&run.t>=0?'Chase update. '+run.cash*1000+' naira recovered. '+'Getaway status. '+vehicle(run.ride)+'. Escorts remaining, '+run.escort+'.':bulletins[edition++%bulletins.length]
   news=true;mix()
   caption.textContent='EKO FM • '+line;caption.hidden=false
   timeout=setTimeout(quiet,9300)

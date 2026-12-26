@@ -1,6 +1,6 @@
 import * as T from './three.module.min.js'
 import {actor} from './actors.js'
-import {grabTime,lead} from './sim.js'
+import {grabTime,lead,drivingLane,strideRate} from './sim.js'
 function item(g,type){
   if(type==='Bus'){bus(node(g,0,0,-1.9));return}
   if(type==='Fence'){
@@ -146,6 +146,26 @@ export async function build(canvas){
     return screen
   }
   const dust=new T.InstancedMesh(ball,new T.MeshBasicMaterial({color:0xffce98,transparent:true,opacity:.36,depthWrite:false}),18)
+  const debris=new T.InstancedMesh(box,new T.MeshBasicMaterial(),96)
+  debris.frustumCulled=false;debris.count=0;scene.add(debris)
+  function collision(p,t,x,z){
+    if(!p.crash)return
+    const age=t-p.crash.t
+    if(age<0||age>.68)return
+    const rice=p.crash.type==='Rice',bus=p.crash.type==='Bus'
+    const fade=Math.min(1,(.68-age)*5)
+    for(let i=0;i<24;i++){
+      const a=i*2.4,v=1.1+(i%6)*.52
+      puff.position.set(x+Math.cos(a)*age*v,Math.max(.06,(rice?.32:bus?1.18:.67)+age*v-8*age*age),
+        z+age*(1.9+Math.sin(a)*v))
+      puff.rotation.set(age*9+i,age*14,a+age*7)
+      puff.scale.set(rice?.035:.055,bus?.26:rice?.085:.19,bus?.025:.049).multiplyScalar(fade)
+      puff.updateMatrix()
+      debris.setMatrixAt(debris.count,puff.matrix)
+      debris.setColorAt(debris.count++,tint.setHex(rice?0xfff0bd:bus?(i%2?0xffdd52:0xfff6d5):(i%2?0xff5414:cream)))
+    }
+    debris.instanceMatrix.needsUpdate=debris.instanceColor.needsUpdate=true
+  }
   const puff=new T.Object3D()
   dust.frustumCulled=false;scene.add(dust)
   function footfalls(x,z,t,slot){
@@ -195,7 +215,7 @@ export async function build(canvas){
   const positions=new Map()
   function roadView(d){
     sack.visible=warning.visible=false
-    dust.count=0;fleet.forEach(v=>v.visible=false)
+    dust.count=debris.count=0;fleet.forEach(v=>v.visible=false)
     city.position.z=(d%36+36)%36
     boards.forEach((b,i)=>b.position.z=((d+18*i)%72+72)%72-63)
     for(let a of Object.values(pool))for(let g of a)g.visible=false
@@ -238,13 +258,21 @@ export async function build(canvas){
     const gap=s.d+lead+s.speed*extra-d
     roadView(t<0?t*9:d)
     cx+=(me.x*1.14-cx)*ease
-    bx+=(s.boss*2.5-bx)*ease
+    const rear=d+gap
+    if(s.ride)bx=drivingLane(road,rear)*2.5
+    else bx+=(s.boss*2.5-bx)*ease
     const intro=T.MathUtils.smoothstep(t,-1.72,-.09),angle=.29*(t+2.6)*(1-intro)+Math.PI*intro
     const range=T.MathUtils.lerp(slim?1.53:1.87,slim?6.25:5.15,intro)
     const roll=(me.x*1.14-cx)*.044
     camera.up.set(roll,1,0)
     camera.position.set(cx+Math.sin(angle)*range,T.MathUtils.lerp(1.92,slim?4.2:3.48,intro)+Math.sin(intro*Math.PI)*1.13+.018*Math.sin(t*26),
       -gap*(1-intro)-Math.cos(angle)*range)
+    const since=me.crash?t-me.crash.t:Infinity
+    if(since>=0&&since<.36){
+      const shake=(1-since/.36)**2*(me.crash.type==='Bus'?.16:me.crash.type==='Fence'?.1:.055)
+      camera.position.x+=shake*Math.sin(since*101)
+      camera.position.y+=shake*Math.cos(since*67)
+    }
     camera.lookAt(cx*.26,1.94-.96*intro,-lead+intro*1.2)
     const obstacle=road.find(o=>Math.abs(o.d-d-gap)<4.2&&Math.abs(o.lane*2.5-bx)<1.45&&o.type==='Fence')
     boss.g.visible=true
@@ -266,8 +294,9 @@ export async function build(canvas){
       const smooth=x+(p.x-x)*(1-Math.exp(-elapsed*28))
       positions.set(p.id,smooth)
       const rx=smooth*2.5+(own?0:(p.id%2?-1:1)),rz=own?0:d-p.d-extra*p.speed
+      collision(p,t,rx,rz)
       const spit=p.shot?.type==='Spit'
-      r.pose(rx,rz,t<0?t:p.stride+extra*p.speed/10,p.jump,p.stun,p.shot?t-p.shot.t:0,
+      r.pose(rx,rz,t<0?t:p.stride+extra*strideRate(p.speed),p.jump,p.stun,p.shot?t-p.shot.t:0,
         T.MathUtils.clamp((smooth-p.lane)*1.5,-1,1),0,0,spit,0,0,p.fallen?t-p.fallTime:0,p.fallen?0:Math.min(1,Math.max(0,(p.speed-9)/15)+p.boost*.45))
       if(own&&!p.jump&&!p.fallen)footfalls(rx,rz,t,dust.count/6)
       if(p.shot&&t-p.shot.t>.098){
@@ -298,7 +327,7 @@ export async function build(canvas){
     if(s.ride){
       const car=s.ride===1?keke:suv
       car.visible=true
-      const steer=bx-2.5*s.boss
+      const steer=bx-2.5*drivingLane(road,rear+1)
       car.position.set(bx,.014*Math.sin(t*21),-gap)
       car.rotation.y=-.062*steer
       car.rotation.x=.007*Math.sin(t*14)+.023*recoil
@@ -306,15 +335,17 @@ export async function build(canvas){
         for(const lamp of suv.children)if(lamp.name==='beacon')
           lamp.material.emissiveIntensity=Math.sin(t*13)*lamp.position.x>0?2.4:.08
       }
-      car.rotation.z=.025*(bx-2.5*s.boss)+recoil*.068
+      car.rotation.z=.045*steer+recoil*.068
       boss.g.position.y=(car===keke?.86:.95)+car.position.y
       boss.g.position.z-=(car===keke?.83:1.36)
       boss.g.scale.setScalar(.79)
       for(let i=0;i<Math.min(10,s.escort);i++){
         const escort=fleet[i+2]
         escort.visible=true
-        escort.rotation.y=.035*Math.cos(i+t)
-        escort.position.set((i%2?1:-1)*2.46+.2*Math.sin(i+t),0,-gap-5.3-5.5*Math.floor(i/2))
+        const offset=(i+1)*5.65,position=rear+offset
+        const lane=drivingLane(road,position)
+        escort.rotation.y=.16*(lane-drivingLane(road,position+1))
+        escort.position.set(lane*2.5,0,-gap-offset)
       }
     }else boss.g.scale.setScalar(1.155)
     if(!s.ride&&!obstacle)footfalls(bx,-gap,t,dust.count/6)

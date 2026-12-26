@@ -6,7 +6,31 @@ export function impact(type,aligned){
   const grab=aligned?0:Math.round(gross*.25)
   return {type,damage,gross,grab,amount:gross-grab}
 }
-export const dt=1/60, lead=6.6, stageTime=15
+export const dt=1/60, lead=6.6, upgradeCash=400,kekeHits=10
+// Cash is measured in thousands. Logarithmic growth keeps adding speed
+// even after long runs, with the strongest gains in the opening stages.
+export const speedStep=20
+export const chaseSpeed=cash=>9+5.6*Math.log1p(Math.floor(cash/speedStep)/7)
+// At sprint speed, lengthen the stride instead of spinning the legs faster.
+export const strideRate=speed=>speed<=10?speed/10:1+.56*(1-Math.exp(-(speed-10)/11))
+
+// Rear axle follows a clear corridor. Hold the lane until both the bus
+// and the longest vehicle have cleared, then ease towards the next gap.
+export function drivingLane(road,d){
+  let from=0,start=0
+  for(const row of road){
+    if(row.clearLane===undefined)continue
+    const stop=row.d-4.5
+    if(d<stop){
+      const u=Math.max(0,Math.min(1,(d-start)/(stop-start)))
+      return from+(row.clearLane-from)*u*u*(3-2*u)
+    }
+    if(d<=row.d+4.5)return row.clearLane
+    start=row.d+4.5
+    from=row.clearLane
+  }
+  return from
+}
 export const vehicle=n=>n===0?'On foot':n===1?'Keke':'Black SUV'
 export const multiplier=gap=>gap<4.7?2:gap<5.7?1.5:gap<9?1:.75
 export function track(seed){
@@ -18,15 +42,18 @@ export function track(seed){
     while(d<distance+100){
       const lane=i?rand(3)-1:0
       // Seeded by distance so clients generate identical lanes between snapshots.
-      const pressure=1-Math.exp(-Math.max(0,d-250)/1520)
+      const pressure=1-Math.exp(-Math.max(0,d-125)/1000)
       if(i%2===0)road.push({d,lane,type:Object.keys(power)[(i/2)%5]})
       else if(rand(100)<Math.round(93*pressure)){
         // Stagger the exits. Even double buses always leave a clear lane.
         open=open===0?(rand(2)?1:-1):0
         const buses=rand(100)<67*pressure
         for(const x of [-1,0,1])if(x!==open)
-          road.push({d,lane:x,type:buses||x===0?'Bus':'Fence'})
-      }else road.push({d,lane,type:rand(100)<30+35*pressure?'Bus':'Fence'})
+          road.push({d,lane:x,clearLane:open,type:buses||x===0?'Bus':'Fence'})
+      }else{
+        if(open===lane)open=lane===0?(rand(2)?1:-1):0
+        road.push({d,lane,clearLane:open,type:rand(100)<30+35*pressure?'Bus':'Fence'})
+      }
       d+=15-6.9*pressure
       i++
     }
@@ -63,20 +90,15 @@ export function tick(s,road){
   s.t+=dt
   if(s.t<0)return
   road.extend?.(s.d)
-  if(s.t>=(s.level+1)*stageTime-1e-8){
-    s.level++
-    // Damage reverses vehicle upgrades without rewinding the clock.
-    if(s.ride<2)s.ride++
-    else s.escort++
-    if(s.escort<=1)s.armor=40
-  }
-  const pressure=1-Math.exp(-s.t/150)
-  const paceBase=9+11*(1-Math.exp(-(s.t+32*Math.floor((s.t+1e-8)/30))/400))
-  s.speed=paceBase+.56*Math.sin(s.t*1.12)
+  const paceBase=chaseSpeed(s.cash)
+  // Hazard intervals must stay positive even as the chase keeps speeding up.
+  const pressure=1-Math.exp(-(paceBase-9)/7)
+  s.speed=paceBase
   s.d+=dt*s.speed
-  const ahead=road.filter(o=>!power[o.type]&&o.d-s.d-lead>-.8&&o.d-s.d-lead<s.speed*.73)
+  const ahead=road.filter(o=>!power[o.type]&&o.d-s.d-lead>-.8&&o.d-s.d-lead<Math.min(15,s.speed*.73))
   const blocked=lane=>ahead.some(o=>o.lane===lane)
-  if(ahead.some(o=>o.type==='Bus'&&o.lane===s.boss)){
+  if(s.ride)s.boss=drivingLane(road,s.d+lead)
+  else if(ahead.some(o=>o.type==='Bus'&&o.lane===s.boss)){
     s.boss=[0,-1,1].filter(l=>!blocked(l)).sort((a,b)=>Math.abs(a-s.boss)-Math.abs(b-s.boss))[0]??s.boss
     s.next=s.t+1.55
   }else if(!ahead.length&&s.t>s.next&&(!s.rice||s.t-s.rice.t>1.3)){
@@ -88,7 +110,8 @@ export function tick(s,road){
     const target=active[s.throws%active.length]
     const landing=target.d+paceBase*1.48
     // Keep an approach clear so a jump or sidestep is always possible.
-    if(!road.some(o=>!power[o.type]&&Math.abs(o.d-landing)<paceBase*.36)){
+    // Leave space on both sides without reserving the entire gap at high speed.
+    if(!road.some(o=>!power[o.type]&&Math.abs(o.d-landing)<Math.min(5.5,paceBase*.36))){
       s.rice={t:s.t,lane:target.lane,d:landing}
       s.nextRice=s.t+7.3-4.3*pressure
       s.throws++
@@ -110,11 +133,11 @@ export function tick(s,road){
     const desired=paceBase+Math.max(-2,Math.min(2.4,(gap-5.8-p.fatigue)*.55))+pace
     p.speed+=(desired-p.speed)*dt*6
     p.d=Math.min(s.d+lead-3.85,p.d+p.speed*dt)
-    p.stride+=(p.d-before)/10
+    p.stride+=dt*strideRate((p.d-before)/dt)
     p.x+=Math.max(-dt*5,Math.min(dt*5,p.lane-p.x))
     for(let k of ['jump','stun','cool','slow','boost','recover'])p[k]=Math.max(0,p[k]-dt)
     if(s.rice&&before<s.rice.d&&p.d>=s.rice.d&&Math.abs(s.rice.lane-p.x)<.54){
-      if(p.jump<.12||p.jump>.7){p.fatigue=Math.min(14,p.fatigue+2);p.slow=1.85;p.recover=1.46;p.boost=0}
+      if(p.jump<.12||p.jump>.7){p.fatigue=Math.min(14,p.fatigue+2);p.crash={type:'Rice',t:s.t};p.slow=1.85;p.recover=1.46;p.boost=0}
       else p.boost=.6
     }
     if(p.shot&&s.t-p.shot.t>=.36){
@@ -128,12 +151,14 @@ export function tick(s,road){
           if(owner)owner.score+=drop.grab
         }
         if(s.ride){
-          s.armor-=p.shot.damage
+          if(s.ride===1)p.result.kekeHit=true
+          s.armor-=s.ride===1?1:p.shot.damage
           if(s.armor<=0){
             if(s.escort)s.escort--
             else s.ride--
             s.wrecks++
-            s.armor=s.ride?40:0
+            s.armor=s.ride===1?kekeHits:s.ride?40:0
+            if(!s.ride)s.boss=Math.round(s.boss)
             p.score+=25;s.cash+=25
           }
         }
@@ -157,6 +182,7 @@ export function tick(s,road){
       }else if(o.type==='Bus'||p.jump<.12||p.jump>.7){
         if(collided)continue
         collided=true
+        p.crash={type:o.type,t:s.t}
         p.fatigue=Math.min(14,p.fatigue+2);p.stun=.85;p.recover=1.21;p.boost=0;p.bumps++;p.item=''
         if(p.bumps>=2){
           p.fallen=true;p.fallTime=s.t
@@ -167,6 +193,14 @@ export function tick(s,road){
       }else {p.boost=.72;p.fatigue=Math.max(0,p.fatigue-1)}
     }
     if(dodged&&!collided&&!p.stun&&!p.slow)p.boost=Math.max(p.boost,.35)
+  }
+  // Resolve the whole frame before upgrading so the unlocking hit isn't charged twice.
+  while(s.cash>=(s.level+1)*upgradeCash){
+    s.level++
+    if(s.ride<2)s.ride++
+    else s.escort++
+    if(s.escort<=1)s.armor=s.ride===1?kekeHits:40
+    s.boss=drivingLane(road,s.d+lead)
   }
   if(s.players.every(p=>p.fallen||s.d+lead-p.d>=19))s.end='lost'
 }

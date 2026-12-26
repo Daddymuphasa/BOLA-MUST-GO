@@ -3,6 +3,7 @@ import {power,grabTime} from './sim.js'
 // Render a small bank once on the first input. The transients play locally
 // even when several players land hits in the same server frame.
 const cues={
+  Bus:['BAM!','#ff5341'], Fence:['CRACK!','#ffb126'], Rice:['POOF!','#fff3c8'],
   Egg:['SPLAT!','#ffcf17'], Bottle:['KRAASH!','#37eeb6'],
   Stone:['KONK!','#ff8d31'], Stick:['WHACK!','#ffd22d'],
   Brick:['KABOOM!','#ff463c'], Spit:['PTUI!','#54d9ff']
@@ -64,6 +65,14 @@ export function foley(type,rate=32000){
       noise(0,.27,1.3,790);tone(0,148,44,.34,.8)
       for(let i=0;i<60;i++)noise(.04+rand()*.32,.019,.15,7500)
       break
+    case 'Bus':
+      tone(0,155,37,.48,1);noise(0,.27,1.3,1260)
+      for(const hz of [398,633,975])tone(.014,hz,hz*.83,.35,.21)
+      break
+    case 'Fence':
+      noise(0,.1,1.45,6800);tone(.01,315,72,.19,.85)
+      for(let i=0;i<8;i++)noise(.06+i*.029,.061,.55-i*.05,3900)
+      break
     case 'Trip':
       noise(0,.32,.82,2700);tone(.02,190,47,.23,.6);noise(.145,.26,.68,1300)
       break
@@ -90,7 +99,7 @@ export function soundBank(ctx){
   const limit=ctx.createDynamicsCompressor()
   limit.threshold.value=-7;limit.ratio.value=8;limit.attack.value=.002;limit.release.value=.12
   bus.connect(limit).connect(ctx.destination)
-  for(const type of [...Object.keys(power),'Snatch','Dash','Rice','Trip','Step','Motor']){
+  for(const type of [...Object.keys(power),'Snatch','Dash','Rice','Bus','Fence','Trip','Step','Motor']){
     const samples=foley(type)
     bank[type]=ctx.createBuffer(1,samples.length,32000)
     bank[type].copyToChannel(samples,0)
@@ -123,8 +132,8 @@ export function burst(el,hit,age,screen,preview=false){
   const [word,color]=cues[hit.type]
   const grabbed=hit.caught&&age>=grabTime
   const text=grabbed?'MINE!':word
-  const caption=grabbed?'Grabbed ₦'+hit.grab+',000':preview?hit.damage+' DMG':
-    hit.damage+' DMG  ·  +₦'+(hit.saved?hit.gross:hit.amount)+',000'
+  const caption=hit.caption?hit.caption:grabbed?'Grabbed ₦'+hit.grab+',000':preview?hit.damage+' DMG':
+    (hit.kekeHit?'1 HIT':hit.damage+' DMG')+'  ·  +₦'+(hit.saved?hit.gross:hit.amount)+',000'
   const token=hit.seq+text+caption
   if(el.dataset.event!==token){
     el.dataset.event=token

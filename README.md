@@ -2,7 +2,9 @@
 
 An endless, fictional Lagos arcade chase. Stay close for stronger hits and bigger payouts. After a trip or rice hit, press Jump when Recover appears to sprint back into range. Your second collision with a bus or fence ends your run. Rice does not count. Teammates continue until everyone has fallen or is at least 19 m behind. The two extra solo runners are visual crowd members.
 
-Every 15 seconds he upgrades from running to a keke, then a black SUV, then one extra escort every 15 seconds. Breaking each 40 HP vehicle pays ₦25,000 and reverses one step without resetting the clock.
+Every ₦20,000 recovered increases the chase speed. The pace starts at 9 m/s, reaches 16.6 m/s by ₦400,000 and keeps climbing past 20 m/s. Paired obstacles can appear after the first 125 metres.
+
+Every ₦400,000 of shared cash upgrades the ride one step from running to keke, SUV and extra escorts. Ten landed hits break a keke. Each SUV takes 40 damage. Breaking a vehicle pays ₦25,000 and reverses one step without resetting the next cash target.
 
 ## Run
 
