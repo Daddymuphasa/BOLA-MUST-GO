@@ -364,18 +364,16 @@ function land(s,p,type='Stone'){
   for(let i=0;i<36;i++)tick(s,[])
   return shot
 }
-test('rage bait requires two personal hits and one deliberate reply',()=>{
+test('rage bait automatically counters on the second personal hit',()=>{
   const s=challenge(),[p,other]=s.players
   land(s,p)
   act(s,p,'reply')
   assert.equal(p.doubleUntil,0)
   land(s,p)
   assert.equal(p.talkHits,2)
-  assert.equal(other.replyUntil,0)
-  assert.equal(p.doubleUntil,0)
-  act(s,p,'reply')
+  assert.equal(other.doubleUntil,0)
   const expiry=p.doubleUntil
-  assert.equal(expiry,s.t+10)
+  assert.equal(expiry,p.result.t+10)
   const before=p.score,shot=land(s,p)
   assert.equal(p.result.damage,shot.damage)
   assert.equal(p.score-before,shot.amount*2)
@@ -395,15 +393,15 @@ test('missed spit and hits landing after speech do not qualify',()=>{
   s.talk.end=s.t+.1
   land(s,p)
   assert.equal(p.talkHits,1)
-  assert.equal(p.replyUntil,0)
+  assert.equal(p.doubleUntil,0)
 })
 test('expired reply cannot activate and next line resets progress without repeating',()=>{
   const s=challenge(),p=s.players[0],first=s.talk.index
   land(s,p)
   land(s,p)
-  s.t=p.replyUntil
+  s.t=p.doubleUntil
   act(s,p,'reply')
-  assert.equal(p.doubleUntil,0)
+  assert.equal(p.doubleUntil,s.t)
   s.t=s.nextTalk
   tick(s,[])
   assert.notEqual(s.talk.index,first)

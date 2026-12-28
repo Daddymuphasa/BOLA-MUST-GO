@@ -135,7 +135,7 @@ $('help').onclick=()=>modal('How to play',`
       <dt>Move</dt><dd>← → or A / D <span>Swipe sideways</span></dd>
       <dt>Jump / recover</dt><dd>↑ or W <span>Swipe up</span></dd>
       <dt>Throw / spit</dt><dd>Space <span>Swipe down</span></dd>
-      <dt>Talk back</dt><dd>R <span>Swipe on prompt</span></dd>
+      <dt>Counter</dt><dd>2 hits <span>During speech</span></dd>
     </dl>
     <details><summary>Rice and vehicles</summary>
       <p>Dodge the landing rings. Rice slows you down. Jump when RECOVER appears for a burst of speed.</p>
@@ -144,7 +144,7 @@ $('help').onclick=()=>modal('How to play',`
     <details><summary>Damage and bonus cash</summary>
       <p>Get within 4.7 m for double cash and damage. Each point drops ₦1,000. Hit his lane with an item for ₦3,000 extra. Hit again quickly before he grabs the money back.</p>
       <p><b>Damage</b> · ${items.map(k=>k+' '+power[k]).join(' · ')}</p>
-      <p>Hit him twice during a taunt, then talk back within four seconds for double cash for ten seconds.</p>
+      <p>Land two hits while he speaks to counter automatically and earn double cash for ten seconds.</p>
     </details>
     <small>Fictional political satire</small>
   </div>`,[['Got it',home,'primary']])
@@ -359,31 +359,25 @@ function resume(){soundtrack.phase('chase');panel.close();paused=false;last=perf
 $('pause').onclick=stop
 panel.oncancel=e=>{e.preventDefault();playing?resume():home()}
 document.onvisibilitychange=()=>{if(document.hidden&&!ws)stop()}
-$('reply').onclick=()=>input('reply')
 function renderTaunt(p){
-  const card=$('taunt'),button=$('reply'),talk=s.talk
+  const card=$('taunt'),talk=s.talk
   const speaking=talk&&s.t<talk.end&&!s.end&&!p.fallen
-  const replying=p.replyUntil>s.t,boosted=p.doubleUntil>s.t
+  const boosted=p.doubleUntil>s.t
   const speech=talk&&!s.end&&!p.fallen?dialogue(talk,p.doubleUntil,s.t):null
   const audible=!!(speech?.file&&!muted&&bank?.talk(speech.file,speech.offset))
   if(!audible)bank?.stopTalk()
   soundtrack.duck(audible)
   radio.duck(audible)
-  card.hidden=!!(s.end||p.fallen||!talk||!(speaking||replying||boosted))
+  card.hidden=!!(s.end||p.fallen||!talk||!(speaking||boosted))
   if(card.hidden){card.classList.remove('boosted');return}
   const time=end=>Math.ceil(end-s.t)+'s'
   const line=speech.line
   if($('talkLine').textContent!==line)$('talkLine').textContent=line
-  const label=boosted?'2× CASH MULTIPLIER · '+time(p.doubleUntil):replying?'Two hits!':'Rage bait · Hit '+p.talkHits+'/2 · '+time(talk.end)
+  const label=boosted?'2× CASH MULTIPLIER · '+time(p.doubleUntil):'Rage bait · Hit '+p.talkHits+'/2 · '+time(talk.end)
   if($('talkLabel').textContent!==label)$('talkLabel').textContent=label
   if(boosted&&!card.classList.contains('boosted'))beep(680,1360,.15)
   card.classList.toggle('boosted',boosted)
   if(boosted)$('bonusTime').value=(p.doubleUntil-s.t)/boostSeconds
-  button.hidden=!replying
-  $('swipeReply').hidden=!replying
-  if(replying)$('swipeReply').textContent='Swipe here to counter · '+time(p.replyUntil)
-  const action='[R] Counter · '+time(p.replyUntil)
-  if(replying&&button.textContent!==action)button.textContent=action
 }
 function input(key){
   if(!playing||panel.open||s.t<0)return
@@ -413,7 +407,7 @@ document.addEventListener('keydown',e=>{
   e.preventDefault()
   if(['Escape','KeyP'].includes(e.code))stop()
   else{
-    const key={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',Space:'throw',KeyR:'reply'}[e.code]
+    const key={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',Space:'throw'}[e.code]
     if(key)input(key)
   }
 })

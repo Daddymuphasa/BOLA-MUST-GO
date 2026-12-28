@@ -57,7 +57,7 @@ In Cast, use **Test egg** on Chief Bola to preview the reaction. The button cycl
 
 Each damage point releases ₦1,000. Same-lane item hits add ₦3,000 and prevent the grab. Spit only works in the same lane and earns ₦3,000. For off-lane throws the meter credits the guaranteed share immediately. The chief reaches for a quarter of the drop, rounded to the nearest ₦1,000. Another successful hit within 0.76 seconds saves that share for the original thrower. The results show how much he took back.
 
-Move with A/D or left/right. Jump with W or up. Tap Space to throw the held object, or spit when empty. Match the politician's lane for a bonus. Spit only scores in his lane. Jump striped barriers and steer around buses. A collision drops the held item and briefly blocks controls. Press P or Escape for the menu. On touchscreens swipe left or right to change lanes, up to jump or recover, and down to throw or spit. Swipe across the Talk Back prompt to reply.
+Move with A/D or left/right. Jump with W or up. Tap Space to throw the held object, or spit when empty. Match the politician's lane for a bonus. Spit only scores in his lane. Jump striped barriers and steer around buses. A collision drops the held item and briefly blocks controls. Press P or Escape for the menu. On touchscreens swipe left or right to change lanes, up to jump or recover, and down to throw or spit. Two hits during a taunt automatically trigger a comeback and ten seconds of double cash.
 
 ## Multiplayer
 
@@ -71,6 +71,6 @@ Run `npm test` for the simulation. With the server running, run `node verify-roo
 
 ## Rage bait
 
-The first line starts 5–8 seconds into a run. Subsequent lines begin 17–26 seconds after the last line finishes. Everyone hears the same line in a room. Land two hits during speech, then swipe across the Talk Back prompt or press R within four seconds of the second hit. Each runner can earn ten seconds of double cash once per line. This stacks with proximity rewards and doubles wreck bounties. Damage stays unchanged.
+The first line starts 5–8 seconds into a run. Subsequent lines begin 17–26 seconds after the last line finishes. Everyone hears the same line in a room. Land two hits during speech to counter automatically. Each runner can earn ten seconds of double cash once per line. This stacks with proximity rewards and doubles wreck bounties. Damage stays unchanged.
 
-Place MP3s beside server.js. Each entry in taunts.js uses the decoded duration in seconds and a list of caption pairs [start time, text]. To add a runner response, set replyFile and replySeconds on the matching entry and update reply with its transcript. The boost starts on the accepted input. The response plays after any remaining speech, or immediately if speech has ended. Restart the server and refresh the page after adding files.
+Place MP3s beside server.js. Each entry in taunts.js uses the decoded duration in seconds and a list of caption pairs [start time, text]. To add a runner response, set replyFile and replySeconds on the matching entry and update reply with its transcript. The second hit during speech interrupts the quote and triggers the reply immediately. Restart the server and refresh the page after adding files.

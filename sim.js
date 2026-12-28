@@ -1,4 +1,4 @@
-import {updateTaunt,replyWindow,boostSeconds} from './taunts.js'
+import {updateTaunt,boostSeconds} from './taunts.js'
 import {cityOf} from './cities.js'
 export const power={Egg:6,Bottle:12,Stone:10,Stick:8,Brick:16,Spit:3}
 export const grabTime=.76
@@ -79,13 +79,6 @@ export function create(ids,seed=Math.floor(Math.random()*1e8)){
 }
 export function act(s,p,key){
   if(!p||p.fallen||s.end||s.t<0)return
-  if(key==='reply'){
-    if(p.replyUntil>s.t){
-      p.replyUntil=0
-      p.doubleUntil=s.t+boostSeconds
-    }
-    return
-  }
   if(key==='jump'&&p.recover>0&&p.stun<.55&&p.slow<1.53){
     p.fatigue=Math.max(0,p.fatigue-2);p.recover=p.stun=p.slow=0;p.boost=1.65;return
   }
@@ -181,7 +174,7 @@ export function tick(s,road){
       if(p.shot.amount){
         if(s.talk&&s.t<s.talk.end&&p.talkHits<2){
           p.talkHits++
-          if(p.talkHits===2)p.replyUntil=s.t+replyWindow
+          if(p.talkHits===2)p.doubleUntil=s.t+boostSeconds
         }
         for(const drop of s.drops){
           if(!drop.grab||drop.caught||drop.saved)continue
