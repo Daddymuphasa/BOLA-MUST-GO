@@ -19,7 +19,11 @@ export const taunts=[
   {file:'taunt-08.mp3',seconds:6.375,reply:'Thunder fire you there!',replyFile:'reply-01.mp3',replySeconds:2.1,
     captions:[[0,'You remove hunger'],[2.9,'from poverty,'],[4.65,'you have defeated poverty.']]},
   {file:'taunt-09.mp3',seconds:5.241,reply:'Stop running! Na show we want to show you something. Nothing serious!',replyFile:'reply-06.mp3',replySeconds:4.27,
-    captions:[[0,'We may be hungry,'],[2.75,'but we can manage our hunger.']]}
+    captions:[[0,'We may be hungry,'],[2.75,'but we can manage our hunger.']]},
+  {file:'taunt-10.mp3',seconds:10.82,reply:'Your papa!',replyFile:'reply-04.mp3',replySeconds:1.28,
+    captions:[[0,'So many did not vote for me,'],[3.35,'and you are disappointed'],[6.1,'that your candidate is not where'],[9.15,'I stand now.']]},
+  {file:'taunt-11.mp3',seconds:9.45,reply:'No worry, make I catch you first!',replyFile:'reply-02.mp3',replySeconds:2.56,
+    captions:[[0,'I’m a very stubborn politician.'],[3.91,'I just refuse to go.'],[7.06,'And I will campaign for my second term.']]}
 ]
 export const replyWindow=4,boostSeconds=10
 
