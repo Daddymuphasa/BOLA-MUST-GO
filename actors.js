@@ -413,7 +413,7 @@ export function actor(scene,id,texture){
       const bow=ease(10,11.3)-ease(13,15.5)
       const raised=ease(0,1.15)-ease(8.8,10.4)
       const back=ease(4.5,6.6)-ease(8.6,10)
-      const turn=.52+.31*raised+.21*bow
+      const turn=.52+.31*raised+.21*bow-.45*dip
       const nod=sin(2*a-.52),rock=sin(a*.5)
       const height=.88-.028*pulse-.136*dip-.08*bow+.036*back
       clock.value=a*2
@@ -439,7 +439,7 @@ export function actor(scene,id,texture){
         knee.rotation.x=-bend
         ankle.rotation.set(bend-pitch+.25*lift,0,-hip.rotation.z)
         const pump=side*sin(a+.65)
-        const reach=side*(.28+.47*raised+.29*dip+.09*pump)
+        const reach=side*(.28+.47*raised+.5*dip+.09*pump)
         const swing=.12+.27*pump+.94*raised+.12*bow
         arm.rotation.set(swing-lean,0,reach,'XYZ')
         elbow.rotation.set(1+.22*pump+raised*(1.94-swing+.1*nod),
