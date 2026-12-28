@@ -4,11 +4,21 @@ import {WebSocketServer} from 'ws'
 import {randomInt,randomUUID} from 'node:crypto'
 import account from './api/account.js'
 import {isTrustedOrigin,sessionHash,hash} from './auth.js'
-import {sql} from './store.js'
+import {sql,transact,guardRuntimeRole} from './store.js'
 import {result,actions} from './replay.js'
 import {create,track,tick,act} from './sim.js'
 import {files} from './assets.js'
 import config from './vercel.json' with {type:'json'}
+const alphabet='23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+export const roomCodePattern=/^[A-HJ-NP-Z2-9]{10}$/
+function roomCode(){
+  let code=''
+  for(let i=0;i<10;i++)code+=alphabet[randomInt(alphabet.length)]
+  return code
+}
+function clientIp(req){
+  return (process.env.VERCEL?req.headers['x-vercel-forwarded-for']:null)||req.socket.remoteAddress
+}
 const app=createServer(async(req,res)=>{
   for(const {key,value} of config.headers[0].headers)res.setHeader(key,value)
   if(req.url==='/api/account')return account(req,res)
@@ -24,20 +34,32 @@ const app=createServer(async(req,res)=>{
 })
 const rooms=new Map()
 const arrivals=new Map()
+const failedJoins=new Map()
 const wss=new WebSocketServer({server:app,path:'/api/ws',maxPayload:512,perMessageDeflate:false,
   verifyClient({req}){
     if(!isTrustedOrigin(req.headers.origin)||wss.clients.size>=400)return false
-    const ip=(process.env.VERCEL?req.headers['x-vercel-forwarded-for']:null)||req.socket.remoteAddress
-    const key=hash(String(ip)),now=Date.now()
+    const key=hash(String(clientIp(req))),now=Date.now()
     let quota=arrivals.get(key)
     if(!quota||quota.until<=now){
       if(arrivals.size>=5000)return false
       arrivals.set(key,quota={count:0,until:now+60000})
     }
+    const fails=failedJoins.get(key)
+    if(fails&&fails.until>now&&fails.count>=8)return false
     return ++quota.count<=40
   }
 })
-setInterval(()=>{for(const [key,q] of arrivals)if(q.until<=Date.now())arrivals.delete(key)},60000).unref()
+setInterval(()=>{
+  const now=Date.now()
+  for(const [key,q] of arrivals)if(q.until<=now)arrivals.delete(key)
+  for(const [key,q] of failedJoins)if(q.until<=now)failedJoins.delete(key)
+},60000).unref()
+function noteFailedJoin(req){
+  const key=hash(String(clientIp(req))),now=Date.now()
+  let fails=failedJoins.get(key)
+  if(!fails||fails.until<=now)failedJoins.set(key,fails={count:0,until:now+600000})
+  fails.count++
+}
 function send(c,data){if(c.readyState===1&&c.bufferedAmount<65536)c.send(JSON.stringify(data))}
 function lobby(r){
   r.members.forEach((c,i)=>send(c,{kind:'lobby',id:c.id,code:r.code,host:i===0,ready:r.members.filter((m,j)=>!j||m.ready).map(m=>m.id),ids:r.members.map(m=>m.id)}))
@@ -61,11 +83,13 @@ wss.on('connection',(c,req)=>{
     if(!room){
       if(m.kind==='create'){
         let code
-        do{code=randomInt(10000000,100000000).toString()}while(rooms.has(code))
+        do{code=roomCode()}while(rooms.has(code))
         room={code,members:[]};rooms.set(code,room)
       }else if(m.kind==='join'){
-        const r=typeof m.code==='string'&&rooms.get(m.code)
+        const code=typeof m.code==='string'?m.code.trim().toUpperCase():''
+        const r=roomCodePattern.test(code)&&rooms.get(code)
         if(!r||r.s||r.members.length>=4){
+          noteFailedJoin(req)
           send(c,{kind:'error',text:'Room unavailable, full or already running.'})
           return c.close(1008)
         }
@@ -101,11 +125,24 @@ async function saveRoom(c,r,p){
   c.saving=true
   const stats=result(r.s,p)
   try{
-    if(!c.sessionKey)return
     const now=Date.now()
-    const [saved]=await sql("INSERT INTO runs(id,player,mode,seed,started,finished,cash,distance,hits,bumps,seconds) SELECT ?,player,'team',?,?,?,?,?,?,?,? FROM sessions WHERE token=? AND expires>? ON CONFLICT(id) DO NOTHING RETURNING id",c.runId,r.s.seed,r.started,now,...stats,c.sessionKey,now)
-    send(c,{kind:saved?'saved':'unsaved'})
-    if(saved)await sql('INSERT INTO team_entries(run_id,match_id,expected) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING',c.runId,r.matchId,r.expected)
+    const key=c.sessionKey
+    if(!key){
+      send(c,{kind:'unsaved',reason:'session'})
+      return
+    }
+    const [live]=await sql('SELECT player FROM sessions WHERE token=? AND expires>?',key,now)
+    if(!live){
+      send(c,{kind:'unsaved',reason:'session'})
+      return
+    }
+    const saved=await transact(async q=>{
+      const [row]=await q("INSERT INTO runs(id,player,mode,seed,started,finished,cash,distance,hits,bumps,seconds) VALUES(?,?,'team',?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING id",c.runId,live.player,r.s.seed,r.started,now,...stats)
+      if(!row)return null
+      await q('INSERT INTO team_entries(run_id,match_id,expected) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING',c.runId,r.matchId,r.expected)
+      return row
+    })
+    send(c,{kind:saved?'saved':'unsaved',reason:saved?undefined:'session'})
   }catch{send(c,{kind:'unsaved'})}
 }
 let last=performance.now(),frame=0
@@ -125,4 +162,9 @@ setInterval(()=>{
   }
 },8).unref()
 export default app
-if(!process.env.VERCEL&&process.env.NODE_ENV!=='test')app.listen(process.env.PORT||4173,()=>console.log('Bola Must Go on port '+app.address().port))
+if(!process.env.VERCEL&&process.env.NODE_ENV!=='test'){
+  guardRuntimeRole().then(()=>app.listen(process.env.PORT||4173,()=>console.log('Bola Must Go on port '+app.address().port))).catch(e=>{
+    console.error(e.message)
+    process.exit(1)
+  })
+}

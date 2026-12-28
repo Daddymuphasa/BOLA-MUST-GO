@@ -1,7 +1,7 @@
 import {randomUUID,randomInt} from 'node:crypto'
 import {session,challenge,login,logout,isTrustedOrigin,check,hash,audit} from '../auth.js'
 import {sql} from '../store.js'
-import {replay} from '../replay.js'
+import {replay,inspect} from '../replay.js'
 
 async function read(req){
   check(req.method==='POST',405)
@@ -19,12 +19,22 @@ async function read(req){
   return body
 }
 
-async function limit(req,type,max){
+export function slidingEstimate(previous,current,now,span=60000){
+  return previous*(1-(now%span)/span)+current
+}
+async function hit(id,max,span=60000){
+  const now=Date.now(),slot=Math.floor(now/span)
+  const current=hash(id+':'+slot),prior=hash(id+':'+(slot-1))
+  const [prev]=await sql('SELECT uses FROM limits WHERE bucket=?',prior)
+  const [row]=await sql('INSERT INTO limits(bucket,uses,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET uses=limits.uses+1 RETURNING uses',current,now+span*2)
+  check(slidingEstimate(prev?.uses||0,row.uses,now,span)<=max,429)
+}
+async function limit(req,type,ipMax,accountMax,account){
   const ip=(process.env.VERCEL?req.headers['x-vercel-forwarded-for']:null)||req.socket.remoteAddress
-  const now=Date.now(),bucket=hash(ip+':'+type+':'+Math.floor(now/60000))
-  const [row]=await sql('INSERT INTO limits(bucket,uses,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET uses=limits.uses+1 RETURNING uses',bucket,now+120000)
-  check(row.uses<=max,429)
+  await hit(ip+':'+type,ipMax)
+  if(account)await hit(account+':'+type,accountMax??ipMax)
   if(randomInt(100)===0){
+    const now=Date.now()
     for(const table of ['limits','sessions','challenges'])await sql('DELETE FROM '+table+' WHERE expires<?',now)
     await sql('DELETE FROM runs WHERE finished IS NULL AND started<?',now-7200000)
   }
@@ -33,7 +43,7 @@ async function handle(req,res){
   const body=await read(req),op=body.op
   if(op==='ranking'){
     check(['solo','team','squads'].includes(body.mode))
-    await limit(req,'ranking',120)
+    await limit(req,'ranking',240)
     const viewer=await session(req)
     if(body.mode==='squads'){
       const top=await sql(`WITH matches AS (
@@ -70,13 +80,13 @@ async function handle(req,res){
   if(op==='me')return {user:await session(req),google:process.env.GOOGLE_CLIENT_ID||null}
   if(op==='logout'){await logout(req,res);return {ok:true}}
   if(op==='challenge'||op==='login'){
-    await limit(req,op,20)
+    await limit(req,op,40)
     return op==='challenge'?challenge(req,res,body):login(req,res,body)
   }
   const user=await session(req)
   check(user,401)
   if(['walletChallenge','register','removeWallet','wallets'].includes(op)){
-    await limit(req,user.id+':wallet',30)
+    await limit(req,'wallet',60,30,user.id)
     if(op==='walletChallenge')return challenge(req,res,body,user)
     if(op==='register')return login(req,res,body,user)
     if(op==='removeWallet'){
@@ -86,33 +96,36 @@ async function handle(req,res){
     }
     return {wallets:await sql('SELECT network,address,verified FROM reward_wallets WHERE player=? ORDER BY network',user.id)}
   }
-  if(op==='history'||op==='admin')await limit(req,user.id+':reads',90)
+  if(op==='history'||op==='admin')await limit(req,'reads',180,90,user.id)
   const now=Date.now()
   if(op==='start'){
-    await limit(req,'start',30)
+    await limit(req,'start',60,20,user.id)
+    await sql("DELETE FROM runs WHERE player=? AND mode='solo' AND finished IS NULL",user.id)
     const id=randomUUID(),seed=randomInt(100000000)
     await sql("INSERT INTO runs(id,player,mode,seed,started) VALUES(?,?,'solo',?,?)",id,user.id,seed,now)
     return {id,seed}
   }
   if(op==='finish'){
-    await limit(req,'finish',30)
+    await limit(req,'finish',60,20,user.id)
     check(typeof body.id==='string'&&body.id.length===36)
     const [run]=await sql("SELECT seed,started FROM runs WHERE id=? AND player=? AND finished IS NULL AND mode='solo'",body.id,user.id)
     check(run&&now-run.started<7200000,409)
     const result=replay(run.seed,body.frames,body.inputs,now-run.started)
     check(result,422)
-    const [saved]=await sql('UPDATE runs SET cash=?,distance=?,hits=?,bumps=?,seconds=?,finished=? WHERE id=? AND player=? AND finished IS NULL RETURNING cash',...result,now,body.id,user.id)
+    const flagged=inspect(body.frames,body.inputs,result).join(',')||null
+    const [saved]=await sql('UPDATE runs SET cash=?,distance=?,hits=?,bumps=?,seconds=?,finished=?,flagged=? WHERE id=? AND player=? AND finished IS NULL RETURNING cash,flagged',...result,now,flagged,body.id,user.id)
     check(saved,409)
     return saved
   }
-  const fields='mode,cash,distance,hits,bumps,seconds,finished'
+  const fields='mode,cash,distance,hits,bumps,seconds,finished,flagged'
   if(op==='history')return {runs:await sql('SELECT '+fields+' FROM runs WHERE player=? AND finished IS NOT NULL ORDER BY finished DESC LIMIT 25',user.id)}
   if(op==='admin')audit(user.admin?'admin.read':'admin.denied',user.id)
   check(op==='admin'&&user.admin,403)
   if(body.view==='airdrop'){
     const rows=await sql(`SELECT w.player,w.network,w.address,w.verified,
       max(CASE WHEN r.mode='solo' THEN r.cash END) AS solo_best,
-      max(CASE WHEN r.mode='team' THEN r.cash END) AS multiplayer_best
+      max(CASE WHEN r.mode='team' THEN r.cash END) AS multiplayer_best,
+      max(CASE WHEN r.flagged IS NOT NULL AND r.flagged<>'' THEN 1 ELSE 0 END) AS flagged
       FROM reward_wallets w LEFT JOIN runs r ON r.player=w.player AND r.finished IS NOT NULL
       GROUP BY w.player,w.network,w.address,w.verified ORDER BY w.player,w.network LIMIT 10001`)
     check(rows.length<=10000,413)

@@ -21,17 +21,17 @@ function table(head,rows){
   $('table').replaceChildren(rows.length?t:el('p','No completed runs yet.'))
 }
 function runs(rows,admin=false){
-  table([...(admin?['Player']:[]),'Recovered','Mode','Hits','Distance','Trips','Time','Finished'],
-    rows.map(r=>[...(admin?[short(r.label)]:[]),cash(r.cash),r.mode,r.hits,r.distance+' m',r.bumps,r.seconds+'s',date(r.finished)]))
+  table([...(admin?['Player']:[]),'Recovered','Mode','Hits','Distance','Trips','Time','Finished',...(admin?['Review']:[])],
+    rows.map(r=>[...(admin?[short(r.label)]:[]),cash(r.cash),r.mode,r.hits,r.distance+' m',r.bumps,r.seconds+'s',date(r.finished),...(admin?[r.flagged||'—']:[])]))
 }
-async function login(proof,register){
+async function login(proof,register,provider){
   if(register){
     await api('register',{proof})
     await loadWallets()
     status('Wallet verified and registered.')
     return
   }
-  await api('login',{proof})
+  await api('login',{provider,proof})
   location.replace('/account.html')
 }
 function error(e){
@@ -52,10 +52,10 @@ async function wallet(provider,register=false){
     const bytes=new TextEncoder().encode(payload)
     if(eth){
       const hex='0x'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
-      await login(await wallet.request({method:'personal_sign',params:[hex,address]}),register)
+      await login(await wallet.request({method:'personal_sign',params:[hex,address]}),register,provider)
     }else{
       const {signature}=await wallet.signMessage(bytes,'utf8')
-      await login(btoa(String.fromCharCode(...signature)),register)
+      await login(btoa(String.fromCharCode(...signature)),register,provider)
     }
   }catch(e){if(e.code===4001)status('Sign-in cancelled.');else error(e)}
   finally{buttons.forEach(b=>b.disabled=false)}

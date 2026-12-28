@@ -187,8 +187,8 @@ $('pick').onclick=()=>{
 }
 $('multi').onclick=()=>prepare(multiplayer)
 function multiplayer(error=''){
-  modal('Multiplayer','<p>Team up with 2–4 runners on this server. Share your room code with friends.</p><p><b>'+error+'</b></p><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit room code" aria-label="Room code">',
-  [['Join room',()=>{let code=$('code').value.trim();if(/^\d{8}$/.test(code))connect(code);else multiplayer('Enter eight digits.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
+  modal('Multiplayer','<p>Team up with 2–4 runners on this server. Share your room code with friends.</p><p><b>'+error+'</b></p><input id="code" maxlength="10" autocapitalize="characters" spellcheck="false" placeholder="10-character room code" aria-label="Room code">',
+  [['Join room',()=>{let code=$('code').value.trim().toUpperCase();if(/^[A-HJ-NP-Z2-9]{10}$/.test(code))connect(code);else multiplayer('Enter the 10-character room code.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
 }
 function connect(code){
   modal('Connecting…','',[['Cancel',home]])
@@ -430,14 +430,28 @@ function loop(now){
     if(!p.fallen&&hit&&s.t+extra-hit.t<hitDuration)return
     $('burst').hidden=true
     radio.update(null);playing=false;cancelAnimationFrame(raf)
-    if(ws){ws.onclose=null;ws.close();ws=null}
+    const team=!!$('label').textContent&&$('label').textContent==='Team'
+    const sock=ws
+    if(ws){ws.onclose=null;ws.onmessage=null;ws=null}
     best=Math.max(best,p.score);localStorage.bolaBest=best;$('best').textContent=amount(best)
     beep(s.end==='won'?350:240,s.end==='won'?1080:55,.45)
     modal(p.fallen?'Game over!':s.end==='won'?'Cash recovered!':'He got away!',
       (p.fallen?'<p>Two collisions. You fell!</p>':'')+'<p><b>'+amount(s.cash)+'</b> recovered'+'</p><p>He grabbed back '+amount(s.snatched)+'</p><p>'+Math.floor(p.d)+' m · '+p.hits+' hits · '+p.bumps+' stumbles</p>'+
       s.players.map(r=>'<p>Runner '+r.id+(r===p?' (you)':'')+' · '+amount(r.score)+'</p>').join(''),
-      [[$('label').textContent==='Team'?'Multiplayer':'Run again',$('label').textContent==='Team'?()=>multiplayer():solo,'primary'],['Main menu',home]])
-    if(profile&&$('label').textContent!=='Team'){
+      [[team?'Multiplayer':'Run again',team?()=>multiplayer():solo,'primary'],['Main menu',home]])
+    if(team&&sock){
+      const notice=document.createElement('p')
+      $('inside').append(notice)
+      notice.textContent=profile?'Saving team result…':'Sign in to save this team result.'
+      sock.onmessage=e=>{
+        const m=JSON.parse(e.data)
+        if(m.kind==='saved')notice.textContent='Team result saved.'
+        if(m.kind==='unsaved')notice.textContent=m.reason==='session'?'Could not save · sign in again to keep this result.':'Could not save team result.'
+        if(m.kind==='saved'||m.kind==='unsaved')sock.close()
+      }
+      setTimeout(()=>{if(sock.readyState===1)sock.close()},4000)
+    }else if(sock)sock.close()
+    if(profile&&!team){
       const notice=document.createElement('p')
       $('inside').append(notice)
       notice.textContent=recording?'Verifying run…':'Offline run · saved on this device only'

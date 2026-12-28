@@ -2,6 +2,24 @@ import {create,track,tick,act} from './sim.js'
 
 export const actions=['left','right','jump','throw','reply']
 export const maxFrames=60*60*30
+export function inspect(frames,inputs,stats){
+  const flags=[]
+  if(!Array.isArray(inputs)||!stats)return flags
+  const intervals=[]
+  for(let i=1;i<inputs.length;i++)intervals.push(inputs[i][0]-inputs[i-1][0])
+  if(inputs.length>=24&&intervals.length){
+    const mean=intervals.reduce((a,b)=>a+b,0)/intervals.length
+    const variance=intervals.reduce((a,b)=>a+(b-mean)**2,0)/intervals.length
+    const cv=mean?Math.sqrt(variance)/mean:0
+    if(cv<0.08&&mean<=10)flags.push('regular-timing')
+    const instant=intervals.filter(n=>n<=1).length
+    if(instant/intervals.length>0.85)flags.push('instant-reactions')
+    if(inputs.length/(frames/60)>16)flags.push('high-input-rate')
+  }
+  const [cash,,,,seconds]=stats
+  if(seconds>=12&&cash/seconds>22000)flags.push('score-rate')
+  return flags
+}
 export function replay(seed,frames,inputs,elapsed){
   if(!Number.isInteger(frames)||frames<1||frames>maxFrames||frames>elapsed*.06+60||
      !Array.isArray(inputs)||inputs.length>18000)return

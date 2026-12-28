@@ -13,8 +13,11 @@ process.env.APP_ORIGIN='https://test.example'
 process.env.GOOGLE_CLIENT_ID='test-client'
 process.env.ADMIN_GOOGLE_EMAIL='test-admin@gmail.com'
 const {default:account}=await import('./api/account.js')
-const {sql}=await import('./store.js')
-const {googleIdentity}=await import('./auth.js')
+const {sql,transact}=await import('./store.js')
+const {googleIdentity,useGoogleKeys,isAdmin}=await import('./auth.js')
+const {inspect,replay}=await import('./replay.js')
+const {slidingEstimate}=await import('./api/account.js')
+const {readFile}=await import('node:fs/promises')
 const app=createServer(account)
 await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
 after(()=>app.close())
@@ -46,17 +49,17 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
   await a('login',{provider:'google',proof:'invalid'},401)
   assert.deepEqual(await sql('SELECT provider FROM challenges WHERE payload=?',google.payload),[])
   const proof=await eth.signMessage({message:payload})
-  await b('login',{proof},401)
-  await a('login',{proof})
-  await a('login',{proof},401)
+  await b('login',{provider:'ethereum',proof},401)
+  await a('login',{provider:'ethereum',proof})
+  await a('login',{provider:'ethereum',proof},401)
   await a('admin',{page:0},403)
   assert.equal((await a('me')).user.label,eth.address)
   const key=ed25519.utils.randomSecretKey()
   const sol={provider:'solana',address:base58.encode(ed25519.getPublicKey(key))}
   await b('challenge',sol)
-  await b('login',{proof},401)
+  await b('login',{provider:'solana',proof},401)
   const msg=await b('challenge',sol)
-  await b('login',{proof:Buffer.from(ed25519.sign(Buffer.from(msg.payload),key)).toString('base64')})
+  await b('login',{provider:'solana',proof:Buffer.from(ed25519.sign(Buffer.from(msg.payload),key)).toString('base64')})
   const run=await a('start')
   const s=create([1],run.seed),road=track(run.seed)
   s.t=0
@@ -85,7 +88,7 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
   }
   const link=await signLink(a)
   await b('register',link,401)
-  await a('login',link,401)
+  await a('login',{provider:'ethereum',...link},401)
   await a('register',link)
   await a('register',link,401)
   await b('register',await signLink(b),409)
@@ -156,4 +159,95 @@ test('Google ID tokens require verified email, correct issuer, audience, freshne
   assert.equal((await verify({})).label,'test-admin@gmail.com')
   for(const payload of [{aud:'other'},{azp:'other'},{iss:'other'},{email_verified:false},{nonce:'wrong'},{exp:1}])
     await assert.rejects(verify(payload))
+})
+test('Google sign-in client and server require provider google',async()=>{
+  const client=await readFile(new URL('./account.js',import.meta.url),'utf8')
+  assert.match(client,/api\('challenge',\{provider:'google'\}\)/)
+  assert.match(client,/api\('login',\{provider:'google',proof:response.credential\}\)/)
+  const a=browser()
+  const google=await a('challenge',{provider:'google'})
+  await a('login',{proof:'token'},400)
+  await a('login',{provider:'ethereum',proof:'token'},401)
+  await a('challenge',{provider:'google'})
+  await a('login',{provider:'google',proof:'invalid'},401)
+  const {privateKey,publicKey}=await generateKeyPair('RS256')
+  useGoogleKeys(publicKey)
+  const next=await a('challenge',{provider:'google'})
+  const credential=await new SignJWT({email:'runner@gmail.com',email_verified:true,nonce:next.payload,sub:'google-sub-1',
+    iss:'https://accounts.google.com',aud:'test-client',exp:Math.floor(Date.now()/1000)+60})
+    .setProtectedHeader({alg:'RS256'}).setIssuedAt().sign(privateKey)
+  await a('login',{provider:'google',proof:credential})
+  assert.equal((await a('me')).user.provider,'google')
+  assert.equal((await a('me')).user.label,'runner@gmail.com')
+  assert.equal((await a('me')).user.admin,false)
+  await a('logout')
+  await a('login',{provider:'google',proof:credential},401)
+  assert.equal(google.expiresIn,300)
+})
+test('admin access prefers Google sub and falls back to email',()=>{
+  const prevSub=process.env.ADMIN_GOOGLE_SUB,prevEmail=process.env.ADMIN_GOOGLE_EMAIL
+  try{
+    process.env.ADMIN_GOOGLE_SUB='pinned-sub'
+    process.env.ADMIN_GOOGLE_EMAIL='test-admin@gmail.com'
+    assert.equal(isAdmin({provider:'google',label:'other@gmail.com',subject:'pinned-sub'}),true)
+    assert.equal(isAdmin({provider:'google',label:'test-admin@gmail.com',subject:'other-sub'}),false)
+    delete process.env.ADMIN_GOOGLE_SUB
+    assert.equal(isAdmin({provider:'google',label:'test-admin@gmail.com',subject:'other-sub'}),true)
+    assert.equal(isAdmin({provider:'google',label:'other@gmail.com',subject:'pinned-sub'}),false)
+  }finally{
+    if(prevSub===undefined)delete process.env.ADMIN_GOOGLE_SUB
+    else process.env.ADMIN_GOOGLE_SUB=prevSub
+    process.env.ADMIN_GOOGLE_EMAIL=prevEmail
+  }
+})
+test('logout clears pending challenge cookies and a new solo start drops unfinished runs',async()=>{
+  const a=browser()
+  const eth=privateKeyToAccount(generatePrivateKey())
+  await a('challenge',{provider:'google'})
+  const data={provider:'ethereum',address:eth.address,chain:1}
+  const {payload}=await a('challenge',data)
+  await a('login',{provider:'ethereum',proof:await eth.signMessage({message:payload})})
+  const first=await a('start')
+  const second=await a('start')
+  assert.notEqual(first.id,second.id)
+  await a('finish',{id:first.id,frames:1,inputs:[]},409)
+  const pending=await sql("SELECT id FROM runs WHERE player=? AND finished IS NULL AND mode='solo'",(await a('me')).user.id)
+  assert.deepEqual(pending.map(r=>r.id),[second.id])
+  await a('challenge',{provider:'google'})
+  await a('logout')
+  await a('login',{provider:'google',proof:'invalid'},401)
+})
+test('replay flags robotic timing without rejecting a normal finish path',()=>{
+  const human=Array.from({length:30},(_,i)=>[i*7+(i%3),i%2?'left':'right'])
+  assert.deepEqual(inspect(400,human,[12000,80,3,1,18]),[])
+  const bot=Array.from({length:30},(_,i)=>[i*3,'throw'])
+  assert.ok(inspect(400,bot,[900000,80,20,0,20]).includes('regular-timing'))
+  assert.equal(replay(1,0,[],1000),undefined)
+})
+test('sliding windows keep the previous bucket in the estimate',()=>{
+  assert.equal(slidingEstimate(10,1,0),11)
+  assert.ok(slidingEstimate(10,1,30000)<6.1)
+  assert.ok(slidingEstimate(10,1,59999)<1.1)
+})
+test('failed team-entry writes roll back the matching run',async()=>{
+  const player='tx-player'
+  await sql('INSERT INTO players(id,provider,subject,label,joined,last_login) VALUES(?,?,?,?,?,?)',player,'ethereum','0xabc','0xabc',1,1)
+  await assert.rejects(transact(async q=>{
+    await q("INSERT INTO runs(id,player,mode,seed,started,finished,cash,distance,hits,bumps,seconds) VALUES('tx-run',?,'team',1,1,2,1000,10,1,0,1)",player)
+    await q('INSERT INTO team_entries(run_id,match_id,expected) VALUES(?,?,?)','tx-run','match',9)
+  }))
+  assert.deepEqual(await sql('SELECT id FROM runs WHERE id=?', 'tx-run'),[])
+  assert.deepEqual(await sql('SELECT run_id FROM team_entries WHERE run_id=?', 'tx-run'),[])
+})
+test('postgres rls script locks the runtime role and sqlite stays usable',async()=>{
+  const sqlText=await readFile(new URL('./schema-postgres.sql',import.meta.url),'utf8')
+  for(const table of ['players','sessions','challenges','runs','limits','reward_wallets','team_entries']){
+    assert.match(sqlText,new RegExp('ALTER TABLE bola\\.'+table+' ENABLE ROW LEVEL SECURITY'))
+    assert.match(sqlText,new RegExp('ALTER TABLE bola\\.'+table+' FORCE ROW LEVEL SECURITY'))
+  }
+  assert.match(sqlText,/CREATE ROLE bola_app LOGIN NOSUPERUSER/)
+  assert.match(sqlText,/REVOKE ALL ON SCHEMA bola FROM PUBLIC/)
+  assert.match(sqlText,/anon/)
+  assert.match(sqlText,/authenticated/)
+  assert.equal((await sql('SELECT count(*) AS n FROM players'))[0].n>=0,true)
 })
