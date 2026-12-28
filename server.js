@@ -69,7 +69,7 @@ const timer=n=>Math.ceil(n*1000)/1000
 export function snapshot(s){
   // Keep the full precision for collisions and verified saves. Never send
   // scheduling/RNG state or long floating point tails to the renderer.
-  const {next,turn,nextRice,throws,nextTalk,talkSeed,serial,...state}=s
+  const {next,turn,nextRice,throws,nextTalk,talkSeed,talkPool,serial,...state}=s
   state.d=rounded(s.d)
   state.t=rounded(s.t)
   state.speed=rounded(s.speed)

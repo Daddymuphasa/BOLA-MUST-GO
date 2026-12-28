@@ -2,7 +2,23 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {create,track,tick,act,power,chaseSpeed,drivingLane} from './sim.js'
 import {foley} from './effects.js'
-import {taunts,dialogue,boostSeconds} from './taunts.js'
+import {taunts,dialogue,boostSeconds,updateTaunt} from './taunts.js'
+
+test('speech cycles shuffle all recordings without repeats and replay by seed',()=>{
+  function order(seed){
+    const s=create([1],seed),out=[]
+    for(let i=0;i<taunts.length*3;i++){
+      s.t=s.nextTalk
+      updateTaunt(s)
+      assert.notEqual(s.talk.index,out.at(-1))
+      out.push(s.talk.index)
+      if(out.length%taunts.length===0)assert.equal(new Set(out.slice(-taunts.length)).size,taunts.length)
+    }
+    return out
+  }
+  assert.deepEqual(order(42),order(42))
+  assert.notDeepEqual(order(42),order(9999))
+})
 import {statSync} from 'node:fs'
 import {cities,citySeed,cityOf,cityRange} from './cities.js'
 test('city seeds keep legacy Lagos runs and reproduce five distinct, traversable routes',()=>{

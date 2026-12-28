@@ -256,10 +256,8 @@ body:has(#opening.countdown) #call{top:68%;font-size:min(20vw,15vh)}
 #account svg,#crew svg,#fm #dial{color:#ffdc48}
 #home #crew{background:#0b453f}
 .hero{position:absolute;left:var(--pad);top:50%;transform:translateY(-49%);width:max-content}
-.hero h1{position:relative;font:normal min(13.3vw,18.3dvh)/.82 Bang;transform:rotate(-5deg);margin:0 0 .22em -.03em;color:#fff3ce;letter-spacing:.015em;-webkit-text-stroke:.065em #0d1113;paint-order:stroke fill;filter:drop-shadow(.014em .038em 0 #0d1113) drop-shadow(.017em .032em 0 #e04717) drop-shadow(.008em .022em 0 #101316)}
-.hero h1 span{display:block;width:max-content;background:radial-gradient(#9b4a1f50 15%,transparent 23%) 0 0/5px 5px,currentColor;background-clip:text;-webkit-text-fill-color:transparent}
-.hero h1 span+span{font-size:.77em;color:#ffcf19}
-.hero h1 svg{position:absolute;left:1.75em;top:.12em;width:.6em;height:.6em;fill:#ff5e25;stroke:#0d1113;stroke-width:6;paint-order:stroke fill}
+.hero h1{position:relative;font-size:min(13.3vw,18.3dvh);transform:rotate(-5deg);margin:0 0 .19em -.03em;width:2.8em}
+.hero h1 svg{display:block;width:100%;height:auto;overflow:visible;filter:drop-shadow(0 3px 0 #090e12)}
 .hero p{font-size:clamp(14px,min(1.63vw,2.52dvh),30px);text-shadow:1px 2px 3px #000;margin:0 0 2.7dvh}
 .actions{display:grid;gap:clamp(10px,1.9dvh,20px);width:clamp(270px,min(29vw,46dvh),490px)}
 .actions>button,.route{transform:skew(-5deg);border-radius:13px;border:3px solid #081213;box-shadow:inset 0 3px #ffffff70,inset 0 -4px #0002,0 5px #061012}
@@ -294,7 +292,7 @@ body:has(#opening.countdown) #call{top:68%;font-size:min(20vw,15vh)}
 .placeRow[aria-pressed=true]::after{content:"✓";margin-left:auto;font:22px Bar}
 #call:not(:empty)::before{content:attr(data-city);display:block;font:18px Cond;text-transform:uppercase;letter-spacing:2px;color:white;text-shadow:1px 2px 3px #081519}
 @media(prefers-reduced-motion:no-preference){
- .hero h1 svg{transform-origin:10% 95%;animation:flare 3.2s ease-in-out infinite}
+ .hero h1 .rays{transform-origin:222px 68px;animation:flare 3.2s ease-in-out infinite}
  @keyframes flare{0%,85%,100%{transform:scale(1)}92%{transform:scale(1.14) rotate(5deg)}}
 }
 @media(max-aspect-ratio:1/1){
@@ -307,7 +305,7 @@ body:has(#opening.countdown) #call{top:68%;font-size:min(20vw,15vh)}
  #home #crew,#home header button{width:42px;padding:0}
  #account{padding:0 12px;font-size:20px}
  .hero{position:static;transform:none;width:auto}
- .hero h1{position:absolute;top:calc(var(--edge) + 60px);left:6vw;font-size:min(19.2vw,11dvh)}
+ .hero h1{position:absolute;top:calc(var(--edge) + 60px);left:6vw;font-size:min(18.5vw,11dvh)}
  .hero p{display:none}
  .actions{position:absolute;bottom:max(9.8dvh,65px);width:min(83vw,400px);left:50%;translate:-50%;gap:clamp(9px,1.45dvh,14px)}
  .actions>button{height:clamp(43px,6.8dvh,64px);font-size:clamp(23px,3.7dvh,32px)}

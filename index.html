@@ -47,7 +47,32 @@
   <button id="help" aria-label="How to play">?</button>
 </header>
 <section class="hero">
-  <h1><span>BOLA</span> <span>MUST GO!</span><svg viewBox="0 0 90 90" aria-hidden="true"><path d="M5 61 19 3 39 9 18 64ZM27 68 64 18 80 38 39 75ZM47 80 83 63 86 83 50 89Z"/></svg></h1>
+  <h1 aria-label="Bola Must Go!"><svg aria-hidden="true" viewBox="0 0 310 171">
+    <defs>
+      <linearGradient id="sunType" x2="0" y2="1"><stop stop-color="#fff47a"/><stop offset=".42" stop-color="#ffdc20"/><stop offset="1" stop-color="#ffae05"/></linearGradient>
+      <path id="roundO" fill-rule="evenodd" d="M12 0H43L54 11V77L43 88H11L0 77V12ZM22 18V70H32V18Z"/>
+      <g id="titleTop" fill-rule="evenodd">
+        <path d="M0 0H44L54 10V35L46 42L56 50V77L45 88H0ZM22 17V34H32V17ZM22 52V71H33V52Z"/>
+        <use href="#roundO" x="61"/>
+        <path d="M121 0H144V68H164V88H121Z M166 88L180 0H215L227 88H204L203 72H190L188 88ZM192 55H201L197 19Z"/>
+      </g>
+      <g id="titleLower" fill-rule="evenodd">
+        <path d="M0 64V0H21L28 25L35 0H55V64H38V29L30 53H25L17 29V64Z M60 0H77V49H86V0H103V55L94 64H69L60 55Z M108 39H125V50H134V39L108 29V8L116 0H143L151 8V23H134V14H125V20L151 30V56L143 64H116L108 56Z M155 0H196V16H184V64H167V16H155Z"/>
+        <path d="M218 0H245L253 8V22H236V14H227V50H236V40H231V28H253V56L245 64H218L210 56V8Z"/>
+        <use href="#roundO" transform="translate(258 0) scale(.75 .72727)"/>
+        <path d="M304 0H322L319 43H306ZM305 49H320V64H305Z"/>
+      </g>
+      <g id="wordmark"><use href="#titleTop" x="4"/><use href="#titleLower" transform="translate(1 93) scale(.91 1)"/></g>
+    </defs>
+    <g transform="translate(14 4) skewX(-5)" stroke-linejoin="round">
+      <use href="#wordmark" y="7" stroke="#080f15" stroke-width="12"/>
+      <use href="#wordmark" y="5" stroke="#d83a13" stroke-width="6"/>
+      <use href="#wordmark" stroke="#081017" stroke-width="10"/>
+      <use href="#titleTop" x="4" fill="#fff5cf"/>
+      <use href="#titleLower" transform="translate(1 93) scale(.91 1)" fill="url(#sunType)"/>
+      <path class="rays" fill="#ff5523" stroke="#081017" stroke-width="5" d="M244 58L240 14L259 17L251 58ZM257 62L277 23L294 36L264 68ZM268 74L296 58L300 74L269 81Z"/>
+    </g>
+  </svg></h1>
   <p>Chase him down. Get our money back!</p>
   <div class="actions">
     <div class="route" role="group" aria-label="Choose city">
