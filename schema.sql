@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS runs (
   id text PRIMARY KEY, player text NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   mode text NOT NULL, seed integer NOT NULL, started bigint NOT NULL, finished bigint,
   cash bigint, distance integer, hits integer, bumps integer, seconds integer,
+  flagged text,
   CHECK(mode IN ('solo','team')),
   CHECK((finished IS NULL AND cash IS NULL AND distance IS NULL AND hits IS NULL AND bumps IS NULL AND seconds IS NULL)
      OR (finished IS NOT NULL AND finished>=started AND coalesce(cash,-1)>=0 AND coalesce(distance,-1)>=0

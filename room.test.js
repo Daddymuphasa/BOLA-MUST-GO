@@ -20,7 +20,7 @@ test('room handshake requires the configured game origin',async()=>{
   }
 })
 
-test('room codes have eight digits and the host controls starting',async t=>{
+test('room codes have ten characters and the host controls starting',async t=>{
   const host=connect(process.env.APP_ORIGIN)
   const guest=connect(process.env.APP_ORIGIN)
   t.after(()=>{host.terminate();guest.terminate()})
@@ -28,7 +28,7 @@ test('room codes have eight digits and the host controls starting',async t=>{
   const receive=async c=>JSON.parse((await once(c,'message'))[0])
   host.send(JSON.stringify({kind:'create',city:2}))
   const {code}=await receive(host)
-  assert.match(code,/^\d{8}$/)
+  assert.match(code,/^[A-HJ-NP-Z2-9]{10}$/)
   guest.send(JSON.stringify({kind:'join',code,city:4}))
   const first=await receive(guest)
   assert.equal(first.host,false)
@@ -52,4 +52,13 @@ test('room codes have eight digits and the host controls starting',async t=>{
   const [a,b]=await both
   assert.equal(a.seed,b.seed)
   assert.equal(cityOf(a.seed),2)
+})
+
+test('unknown room codes are rejected',async t=>{
+  const guest=connect(process.env.APP_ORIGIN)
+  t.after(()=>guest.terminate())
+  await once(guest,'open')
+  guest.send(JSON.stringify({kind:'join',code:'ZZZZZZZZZZ'}))
+  const message=JSON.parse((await once(guest,'message'))[0])
+  assert.equal(message.kind,'error')
 })

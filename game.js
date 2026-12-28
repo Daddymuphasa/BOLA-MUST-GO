@@ -238,8 +238,8 @@ $('pick').onclick=()=>{
 }
 $('multi').onclick=()=>prepare(multiplayer)
 function multiplayer(error=''){
-  modal('Multiplayer','<p>Host a chase in <b>'+cities[cityId].name+'</b> or enter a code to join a friend’s city. 2–4 players.</p><p><b>'+error+'</b></p><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit room code" aria-label="Room code">',
-  [['Join room',()=>{let code=$('code').value.trim();if(/^\d{8}$/.test(code))connect(code);else multiplayer('Enter eight digits.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
+  modal('Multiplayer','<p>Host a chase in <b>'+cities[cityId].name+'</b> or enter a code to join a friend’s city. 2–4 players.</p><p><b>'+error+'</b></p><input id="code" maxlength="10" autocapitalize="characters" spellcheck="false" placeholder="10-character room code" aria-label="Room code">',
+  [['Join room',()=>{let code=$('code').value.trim().toUpperCase();if(/^[A-HJ-NP-Z2-9]{10}$/.test(code))connect(code);else multiplayer('Enter the 10-character room code.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
 }
 function connect(code){
   modal('Connecting…','',[['Cancel',home]])
@@ -248,6 +248,8 @@ function connect(code){
   ws.onclose=()=>{home();multiplayer('Connection lost. Try again.')}
   ws.onmessage=e=>{
     const m=JSON.parse(e.data)
+    // The server can finish saving while the fall animation is still running.
+    if(m.kind==='saved'||m.kind==='unsaved'){ws.saveResult=m;return}
     if(m.kind==='error'){home();multiplayer('Room full, missing or already running.');return}
     if(m.kind==='lobby'){
       id=m.id
@@ -506,7 +508,9 @@ function loop(now){
     const nextCity=(route+1)%cities.length
     $('burst').hidden=true
     radio.update(null);playing=false;cancelAnimationFrame(raf)
-    if(ws){ws.onclose=null;ws.close();ws=null}
+    const sock=ws
+    const team=!!sock
+    if(ws){ws.onclose=null;ws.onmessage=null;ws=null}
     best=Math.max(best,p.score);localStorage.bolaBest=best;$('best').textContent=amount(best)
     beep(s.end==='won'?350:240,s.end==='won'?1080:55,.45)
     modal(p.fallen?'Game over!':s.end==='won'?'Cash recovered!':'He got away!',
@@ -522,9 +526,32 @@ function loop(now){
       </div>`+
       (s.players.length>1?s.players.slice().sort((a,b)=>b.score-a.score).map(r=>
         '<div class="runnerScore"><span>Runner '+r.id+(r===p?' (you)':'')+'</span><b>'+amount(r.score)+'</b></div>').join(''):''),
-      [[$('label').textContent==='Team'?'Multiplayer':'Run again',$('label').textContent==='Team'?()=>multiplayer():solo,'primary'],
-       ...(s.players.length===1&&p.d>=goal?[['Next · '+cities[nextCity].name,()=>{selectCity(nextCity);solo()},'green']]:[]),['Main menu',home]])
-    if(profile&&$('label').textContent!=='Team'){
+      [[team?'Multiplayer':'Run again',team?()=>multiplayer():solo,'primary'],
+       ...(!team&&p.d>=goal?[['Next · '+cities[nextCity].name,()=>{selectCity(nextCity);solo()},'green']]:[]),['Main menu',home]])
+    if(sock){
+      const notice=document.createElement('p')
+      $('inside').append(notice)
+      notice.textContent=profile?'Saving team result…':'Sign in to save this team result.'
+      let timer
+      const finishSave=m=>{
+        if(m.kind!=='saved'&&m.kind!=='unsaved')return
+        clearTimeout(timer)
+        sock.onclose=null
+        if(m.kind==='saved')notice.textContent='Team result saved.'
+        else if(profile||m.reason!=='session')notice.textContent=m.reason==='session'?'Could not save · sign in again to keep this result.':'Could not save team result.'
+        sock.close()
+      }
+      if(sock.saveResult)finishSave(sock.saveResult)
+      else{
+        timer=setTimeout(()=>sock.close(),4000)
+        sock.onmessage=e=>finishSave(JSON.parse(e.data))
+        sock.onclose=()=>{
+          clearTimeout(timer)
+          if(profile)notice.textContent='Could not confirm the save. Check your run history.'
+        }
+      }
+    }
+    if(profile&&!team){
       const notice=document.createElement('p')
       $('inside').append(notice)
       notice.textContent=recording?'Verifying run…':'Offline run · saved on this device only'
