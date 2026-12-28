@@ -57,7 +57,10 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
   await b('login',{proof},401)
   const msg=await b('challenge',sol)
   await b('login',{proof:Buffer.from(ed25519.sign(Buffer.from(msg.payload),key)).toString('base64')})
-  const run=await a('start')
+  await a('start',{city:5},400)
+  await a('start',{city:'1'},400)
+  const run=await a('start',{city:3})
+  assert.equal(Math.floor(run.seed/100000000),3)
   const s=create([1],run.seed),road=track(run.seed)
   s.t=0
   act(s,s.players[0],'throw')

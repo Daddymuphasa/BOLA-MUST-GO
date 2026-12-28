@@ -1,6 +1,7 @@
 import * as T from './three.module.min.js'
 import {actor} from './actors.js'
 import {grabTime,lead,drivingLane,strideRate,throwTime} from './sim.js'
+import {cities,cityOf} from './cities.js'
 
 // Bake the tiny prints into solid colour faces. No font fallback, mipmap
 // averaging or sunset fog can wash out the glyphs, even on a low-res canvas.
@@ -75,12 +76,14 @@ export async function build(canvas,output=null){
   const renderer=new T.WebGLRenderer({canvas,antialias:!modest,powerPreference:'high-performance'})
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.1,95)
   scene.background=new T.Color(0xffd49a);scene.fog=new T.Fog(0xffbc97,15,51)
+  const tones={horizon:{value:new T.Color()},zenith:{value:new T.Color()}}
   const sky=new T.Mesh(new T.SphereGeometry(77,32,20),new T.ShaderMaterial({
+    uniforms:tones,
     side:T.BackSide,depthWrite:false,
     vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}`,
-    fragmentShader:`varying vec3 dir;void main(){
+    fragmentShader:`varying vec3 dir;uniform vec3 horizon,zenith;void main(){
       vec3 n=normalize(dir);float r=distance(n,normalize(vec3(.305,.117,-1.)));
-      vec3 c=mix(vec3(1.,.62,.35),vec3(.94,.18,.18),smoothstep(.0,.32,n.y));
+      vec3 c=mix(horizon,zenith,smoothstep(.0,.32,n.y));
       c=mix(c,vec3(.035,.24,.39),smoothstep(.25,.78,n.y));
       c+=vec3(.6,.41,.13)*exp(-r*6.);
       c=mix(c,vec3(1.,1.,.78),1.-smoothstep(.066,.069,r));
@@ -90,7 +93,7 @@ export async function build(canvas,output=null){
   scene.add(sky)
   scene.add(new T.HemisphereLight(0xfff4e3,0xffc4ac,1.95))
   const sun=new T.DirectionalLight(0xffedcc,2.12);sun.position.set(-5,9,4);scene.add(sun)
-  const city=street(scene),boss=actor(scene,0,face)
+  const boss=actor(scene,0,face)
   const runners=[1,2,3,4].map(i=>actor(scene,i,face))
   const cast=[boss,...runners]
   const keke=getaway(scene,true),suv=getaway(scene,false)
@@ -254,14 +257,16 @@ export async function build(canvas,output=null){
   }
   resize();if(!output)addEventListener('resize',resize)
   let bx=0,cx=0,previousTime=0
-  const signs=['EKO PRESS','LAGOON QUAY','SUYA SPOT','FERRY STOP']
-  const boards=signs.map((text,i)=>{
-    const surface=document.createElement('canvas')
-    surface.width=512;surface.height=112
+  let currentCity=-1,city,streetRoot
+  function paintSign(surface,text,i){
     const ctx=surface.getContext('2d')
     ctx.fillStyle=i%2?'#005348':'#9d2834';ctx.fillRect(0,0,512,112)
     ctx.strokeStyle=ctx.fillStyle='#fff4c9';ctx.lineWidth=5;ctx.strokeRect(6,6,500,100)
     ctx.font='900 57px sans-serif';ctx.textAlign='center';ctx.fillText(text,256,78,466)
+  }
+  const boards=cities[0].signs.map((_,i)=>{
+    const surface=document.createElement('canvas')
+    surface.width=512;surface.height=112
     const map=new T.CanvasTexture(surface);map.colorSpace=T.SRGBColorSpace
     const board=new T.Mesh(new T.PlaneGeometry(3.35,.74),new T.MeshBasicMaterial({map}))
     board.position.set(i%2?5.36:-5.65,i%2?2.53:3.62,0);board.rotation.y=i%2?-.67:.67;scene.add(board)
@@ -270,6 +275,31 @@ export async function build(canvas,output=null){
     else part(board,ink,0,-.46,-.085,.12,.96,.12)
     return board
   })
+  function loadCity(index){
+    if(index===currentCity)return
+    // Keep only one set of batched scenery. Mesh geometries are shared with the cast.
+    if(streetRoot){
+      scene.remove(streetRoot)
+      streetRoot.traverse(o=>{if(o.isInstancedMesh){o.dispose();o.material.dispose()}})
+    }
+    streetRoot=node(scene)
+    city=street(streetRoot,index)
+    currentCity=index
+    const [low,high,mist,light]=[
+      [0xffce9f,0xf87575,0xffbc97,0xffedcc],
+      [0xc6f4ff,0x459be9,0xc0e6eb,0xfff8ea],
+      [0xffbb95,0x8460c3,0xe4adc2,0xffdfcd],
+      [0xfff8c5,0x40b8d7,0xbce7d4,0xfffbdc],
+      [0xffdd8d,0xf07539,0xffc484,0xffd5a5]
+    ][index]
+    tones.horizon.value.set(low);tones.zenith.value.set(high)
+    scene.fog.color.set(mist);sun.color.set(light)
+    boards.forEach((board,i)=>{
+      const map=board.material.map
+      paintSign(map.image,cities[index].signs[i],i)
+      map.needsUpdate=true
+    })
+  }
   const positions=new Map()
   function roadView(d){
     sack.visible=badge.visible=warning.visible=false
@@ -284,6 +314,7 @@ export async function build(canvas,output=null){
     camera.up.set(0,1,0)
   }
   function preview(i,t,angle,hit){
+    if(!city)loadCity(0)
     roadView(t*7)
     if(camera.fov!==50){camera.fov=50;camera.updateProjectionMatrix()}
     const r=cast[i];boss.g.scale.setScalar(1.155)
@@ -299,6 +330,7 @@ export async function build(canvas,output=null){
     return spot
   }
   function draw(s,road,id,t,d,elapsed,selected){
+    loadCity(cityOf(s.seed))
     if(camera.fov!==gameFov){camera.fov=gameFov;camera.updateProjectionMatrix()}
     if(!output&&elapsed>0){
       samples++;seconds+=elapsed
@@ -469,20 +501,30 @@ function bus(g){
     for(let j of [-1,1])part(g,ink,i*.89,.36,j*1.27,.28,.7,.7,cyl).rotation.z=1.57
   }
 }
-// A moving ribbon of quay in front of the far bank. Each district repeats
-// every 108 m, recycling only after the entire block is behind the camera.
-function street(scene){
+// Each 36 m block recycles only after the camera passes its far edge.
+function street(scene,index){
   const bank=node(scene)
-  part(bank,0x514b5b,0,-.14,-20,8,.26,112)
-  part(bank,0x158f99,34,-.73,-20,60,.08,128)
+  const water=index===0||index===2
+  const terrain=[0x158f99,0x88af54,0x2a667e,0x6da046,0xdf9451][index]
+  part(bank,[0x514b5b,0x424e5b,0x414059,0x605557,0x775451][index],0,-.14,-20,8,.26,112)
+  part(bank,terrain,34,water?-.73:-.1,-20,60,.08,128)
+  part(bank,terrain,-32,-.1,-20,56,.08,128)
   for(let side of [-1,1]){
     part(bank,0xf9c76a,3.71*side,.002,-20,.095,.006,112)
     part(bank,0xd69a68,5.3*side,.07,-20,2.62,.14,112)
   }
-  for(let i=0;i<32;i++){
+  for(let i=0;i<32&&index!==3&&index!==4;i++){
     const h=3+(i*17%13),z=34-i*3.2
     part(bank,i%2?0x386877:0x28556a,26+i%4*2,h/2-1,z,4,h,3.4)
     if(i%3===0)part(bank,0x38546a,26+i%4*2,h,z,1.7,2,1.9)
+  }
+  if(index===1||index===3){
+    // A broad granite outcrop in the capital, green ridges around Coal City.
+    for(let i=0;i<(index===1?2:11);i++){
+      const rock=index===1
+      part(bank,rock?0x767380:i%2?0x3e875d:0x295a47,rock?22+i*7:28+3*Math.sin(i),0,rock?-16-i*9:24-i*8,
+        rock?16:21,rock?26-i*7:23+15*Math.sin(i*3.7)**2,rock?22:23,ball)
+    }
   }
   batch(bank)
   const blocks=[]
@@ -497,10 +539,17 @@ function street(scene){
         for(let j=0;j<4;j++)part(g,j%2?black:cream,side*4,.11,z+j*1.125-1.6875,.24,.23,1.125)
       }
       // Guard rail and sunlit ripples
-      part(g,black,5.08,.64,z,.11,1.07,.11)
-      part(g,blue,5.08,.72,z,.08,.09,4.5)
-      part(g,cream,5.08,1.13,z,.15,.13,4.5)
-      for(let j=0;j<7;j++){
+        if(water){
+          part(g,black,5.08,.64,z,.11,1.07,.11)
+          part(g,blue,5.08,.72,z,.08,.09,4.5)
+          part(g,cream,5.08,1.13,z,.15,.13,4.5)
+        }else if(i%2===0){
+          const x=index===4?9:7.6
+          part(g,0x663428,x,1.5,z,.38,3,.36)
+          part(g,index===4?0x667323:0x1b7245,x,3.35,z,4,index===4?1.6:4,3.9,ball)
+          part(g,index===4?0x98902f:0x61a332,x+.8,4,z-.45,3.4,1.8,3,ball)
+        }
+        for(let j=0;water&&j<7;j++){
         const seed=i*53+j*17+district
         part(g,j%3?0x62cdc5:0xffd999,7+seed%18,-.675,z+(seed%13)*.29,1+seed%4,.01,.14)
       }
@@ -513,10 +562,57 @@ function street(scene){
     }
     for(let k=0;k<4;k++){
       const z=13.5-k*9,idx=district*4+k
-      const paint=[0xe37657,0x51b4aa,0xffc345,0xffe0a2,0x6282b2,0xec9976][idx%6]
-      const h=5.9+2.45*((idx*7)%3)
+      if(index===1){
+        // Reflective offices, white vertical fins and planted terraces.
+        const height=8+idx%3*3
+        part(g,0x296585,-10,height/2,z,7,height,8.35)
+        for(let row=1;row<height;row+=2){
+          part(g,0x62bbd3,-6.42,row,z,.15,1.56,8.3)
+          part(g,cream,-6.31,row+.84,z,.58,.21,8.44)
+        }
+        for(let j=-4;j<=4;j+=2)part(g,cream,-6.14,height/2,z+j,.54,height+.52,.35)
+        part(g,cream,-5.67,2.81,z,2.5,.24,7.85)
+        for(const sign of [-1,1]){
+          part(g,cream,-5.28,.37,z+3*sign,1.1,.74,2)
+          part(g,0x2d9360,-5.28,1,z+3*sign,1.06,1.14,1.9,ball)
+        }
+        continue
+      }
+      if(index===2){
+        // Warehouses with striped loading bays and port beacons.
+        part(g,0x48677c,-10,3.8,z,7,7.6,8.86)
+        part(g,0x203645,-6.46,2.5,z,.2,5,7)
+        for(let j=-4;j<=4;j++)part(g,0x6f94a4,-6.28,2.35+j*.46,z,.2,.39,6.65)
+        for(const side of [-1,1]){
+          part(g,0xc45c35,-6.12,3.86,z+side*4.25,.84,7.8,.34)
+          part(g,gold,-5.8,1,z+side*3.66,.25,2,.25,cyl)
+          part(g,ink,-5.8,1.25,z+side*3.66,.27,.54,.27,cyl)
+        }
+        part(g,0xffd457,-5.97,5.21,z,1.29,.19,8.21)
+        part(g,0xffecba,-6.35,6.55,z,.12,.88,6.7)
+        for(let j=-3;j<=3;j++)part(g,ink,-6.22,6.55,z+j,.18,1,.09)
+        continue
+      }
+      if(index===3&&k%2===0){
+        part(g,0x9b5434,-12,.22,z,11,1.2,9)
+        for(let j=-3;j<=3;j+=3){
+          part(g,0x693832,-7,2,z+j,.4,4,.34)
+          part(g,0x247244,-7,4.2,z+j,3.5,4.65,3.4,ball)
+          part(g,0x67a93d,-7.4,5.34,z+j,3.3,3.78,3,ball)
+        }
+        continue
+      }
+      const paint=[
+        [0xe37657,0x51b4aa,0xffc345,0xffe0a2,0x6282b2,0xec9976],
+        [0xf8e6c6,0xeaf0ed,0x59a6ca,0x8bc5c8],
+        [0x8b596d,0xda7431,0x348b98,0xb36848],
+        [0xf2bc64,0xbe6344,0xffe5b7,0xdc745d],
+        [0xc65d31,0xe59850,0xe6b579,0xae4a32]
+      ][index]
+      const h=5.9+2.45*((idx*7)%[3,4,2,2,1][index])
       const trim=[coral,blue,0x01815d,0xd78227][idx%4]
-      part(g,paint,-9,h/2,z,5,h,8.93)
+      part(g,paint[idx%paint.length],-9,h/2,z,5,h,8.93)
+      if(index===4)for(let j=-3;j<=3;j+=2)part(g,0xad4f29,-6.8,h+.48,z+j,.62,1,.65)
       part(g,cream,-9,h,z,5.5,.25,9)
       part(g,black,-6.5,1.52,z,.11,2.8,7.8)
       for(let row=0;row<Math.round((h-3.8)/2.45);row++){
@@ -528,6 +624,18 @@ function street(scene){
           part(g,0x6eacb9,-6.37,y+.24,z+j,.04,.83,.85)
           part(g,cream,-5.64,y-.46,z+j,.15,.85,.12)
         }
+      }
+      if(index===4){
+        for(let j=-3;j<=3;j+=3){
+          part(g,0xe7a15e,-6.16,1.77,z+j,1,3.54,.8)
+          part(g,cream,-6.16,3.22,z+j,1.12,.27,1)
+          part(g,0x266a65,-5.61,4.46,z+j,.12,.9,.9).rotation.x=.785
+        }
+        for(let j=-2;j<=2;j+=4){
+          part(g,0xc26433,-5.4,.61,z+j,1,1.36,1,ball)
+          part(g,0xe9aa61,-5.4,1.14,z+j,.71,.24,.71,cyl)
+        }
+        continue
       }
       for(let j=-4;j<=4;j++){
         const color=j%2?cream:trim
@@ -549,7 +657,9 @@ function street(scene){
         }
       }
     }
-    if(district===1){
+    if(index!==0){
+      landmark(g,index,district)
+    }else if(district===1){
       // Cable-stayed span. All uprights sit outside playable lanes.
       for(let side of [-1,1]){
         part(g,cream,side*4.38,7,0,.46,14,.64)
@@ -579,6 +689,82 @@ function street(scene){
   }
   return distance=>{
     blocks.forEach((block,i)=>block.position.z=((distance+78-i*36)%108+108)%108-78)
+  }
+}
+
+function landmark(g,index,district){
+  if(index===1){
+    // The white arch and gold dome sit above the boulevard.
+    for(const side of [-1,1]){
+      part(g,cream,5*side,4.1,0,1.2,8.2,1.6)
+      part(g,emerald,5*side,2.4,0,1.23,.55,1.62)
+      part(g,cream,4*side,5.75,0,3.6,.64,1.2).rotation.z=-side*.74
+      part(g,gold,5*side,8.5,0,.8,1,.8,cyl)
+    }
+    part(g,cream,0,7,0,10,1.3,1.25)
+    part(g,emerald,0,7.56,0,10.6,.2,1.5)
+    part(g,cream,13,2,-7,7,4,8)
+    part(g,gold,13,4,-7,7,5,7,ball)
+    part(g,gold,13,6.6,-7,.14,2,.14)
+    for(const z of [-11,-3]){
+      part(g,cream,10,4,z,.68,8,.7,cyl)
+      part(g,gold,10,8,z,.85,1.2,.9,ball)
+    }
+  }else if(index===2){
+    // Quayside gantry, hoist and stacked cargo.
+    const red=0xf34b24
+    part(g,0x464151,10,-.1,0,8,.48,36)
+    for(const x of [7,11]){
+      part(g,red,x,4,0,.58,8,.6)
+      part(g,red,x,5,0,.28,7,.28).rotation.z=x===7?-.56:.56
+    }
+    part(g,red,12,8,0,15,.8,.86)
+    part(g,red,8.8,9,0,.44,4,.4)
+    part(g,ink,14,9.5,0,11,.13,.14).rotation.z=-.26
+    part(g,gold,6.8,7.2,0,1.7,1.4,1.45)
+    part(g,ink,6.8,7.4,.74,1.5,.7,.06)
+    for(let j=0;j<5;j++){
+      const x=8+(j%2)*2.65,z=j<3?10:-10,y=j===2?3.9:1.43
+      const color=[0xb8302c,0x25629b,0xffa323,0x018784,0xcf4826][(j+district)%5]
+      part(g,color,x,y,z,2.5,2.42,6)
+      for(let k=-2;k<=2;k++)part(g,ink,x-1.26,y,z+k,.035,2.26,.08)
+    }
+    for(const x of [14.5,16.5])part(g,ink,x,6.4,0,.06,3,.06)
+    part(g,gold,15.5,4.2,0,3.6,1.68,1.6)
+  }else if(index===3){
+    // Hillside houses and a rail viaduct.
+    for(let j=0;j<4;j++){
+      const z=13-j*8,x=11+j%2*4,h=3+j%2*1.6
+      part(g,cream,x,h/2,z,4,h,5)
+      for(const side of [-1,1]){
+        part(g,0xb83f29,x+side*1.15,h+.57,z,2.8,.26,5.5).rotation.z=-side*.46
+        part(g,0x276263,x-2.02,h-.95,z+side*1.3,.04,1.1,1.23)
+      }
+    }
+    if(district===1){
+      part(g,0x503938,0,5.7,0,22,.8,2.1)
+      for(const x of [-5,5])part(g,0x936851,x,2.7,0,.72,5.4,1.9)
+      for(let i=-5;i<=5;i++){
+        part(g,0x8c4334,i*1.7,6.8,0,.14,2.35,.14).rotation.z=i%2?.84:-.84
+      }
+      part(g,0x8c4334,0,7.6,0,19,.2,.3)
+    }
+  }else{
+    const clay=0xcf6731
+    part(g,clay,13,1.45,0,1,3,36)
+    for(let i=-8;i<=8;i++)part(g,clay,13,3.2,i*2,.88,.86,.92)
+    if(district!==2){
+      for(const side of [-1,1]){
+        const x=5.7*side
+        part(g,clay,x,4,0,2.6,8,2.6)
+        for(const y of [2.4,6.4,7.6])part(g,cream,x,y,0,2.66,.25,2.67)
+        for(const dx of [-.9,0,.9])part(g,clay,x+dx,8.34,0,.53,.85,2.6)
+        part(g,0x64352c,x,4.6,1.31,.64,1.55,.09)
+        part(g,clay,3.7*side,5.46,0,2.6,.68,1.4).rotation.z=-side*.65
+      }
+      part(g,clay,0,6.65,0,9,1.55,1.42)
+      for(let i=-4;i<=4;i++)part(g,i%2?cream:0x593337,i,6.68,.74,.54,.54,.1).rotation.z=.785
+    }
   }
 }
 

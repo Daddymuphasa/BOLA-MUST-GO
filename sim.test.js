@@ -4,6 +4,29 @@ import {create,track,tick,act,power,chaseSpeed,drivingLane} from './sim.js'
 import {foley} from './effects.js'
 import {taunts,dialogue,boostSeconds} from './taunts.js'
 import {statSync} from 'node:fs'
+import {cities,citySeed,cityOf,cityRange} from './cities.js'
+test('city seeds keep legacy Lagos runs and reproduce five distinct, traversable routes',()=>{
+  assert.equal(cityOf(cityRange-1),0)
+  assert.equal(citySeed(0,128),128)
+  assert.throws(()=>citySeed(-1,30))
+  assert.throws(()=>citySeed(5,30))
+  const layouts=new Set()
+  for(const [id] of cities.entries()){
+    const seed=citySeed(id,128)
+    assert.equal(cityOf(seed),id)
+    const road=track(seed),snapshot=track(seed)
+    layouts.add(JSON.stringify(road))
+    for(let d=0;d<4500;d+=43){
+      road.extend(d)
+      snapshot.extend(d+19)
+      for(const row of road.filter(o=>o.d>=d&&o.d<d+80)){
+        assert.ok(snapshot.some(o=>o.d===row.d&&o.lane===row.lane&&o.type===row.type))
+        if(row.clearLane!==undefined)assert.notEqual(drivingLane(road,row.d),row.lane)
+      }
+    }
+  }
+  assert.equal(layouts.size,5)
+})
 test('recorded challenges have timed captions and a single queued comeback',()=>{
   for(const [index,q] of taunts.entries()){
     assert.ok(statSync(new URL(q.file,import.meta.url)).size>0)
@@ -255,7 +278,7 @@ test('cash beyond the convoy cap adds speed without healing or banking more cars
 })
 test('all convoy positions clear buses and fences, including dense double rows',()=>{
   for(let seed=1;seed<=5;seed++){
-    const road=track(seed)
+    const road=track(citySeed(seed-1,seed))
     for(let d=0;d<10000;d+=.5){
       road.extend(d)
       for(let i=0;i<=1;i++){

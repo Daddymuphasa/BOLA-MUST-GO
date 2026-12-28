@@ -1,4 +1,5 @@
 import {updateTaunt,replyWindow,boostSeconds} from './taunts.js'
+import {cityOf} from './cities.js'
 export const power={Egg:6,Bottle:12,Stone:10,Stick:8,Brick:16,Spit:3}
 export const grabTime=.76
 export function impact(type,aligned){
@@ -40,6 +41,9 @@ export const vehicle=n=>n===0?'On foot':n===1?'Keke':'Black SUV'
 export const multiplier=gap=>gap<4.7?2:gap<5.7?1.5:gap<9?1:.75
 export function track(seed){
   const road=[]
+  const city=cityOf(seed)
+  const swing=[0,1.2,.8,1.7,0][city]
+  const busBase=[30,35,76,8,36][city]
   let i=0,d=17,open=0
   const rand=n=>((seed=Math.imul(seed,1664525)+1013904223>>>0)%n)
   road.extend=distance=>{
@@ -49,17 +53,19 @@ export function track(seed){
       // Seeded by distance so clients generate identical lanes between snapshots.
       const pressure=1-Math.exp(-Math.max(0,d-145)/1050)
       if(i%2===0)road.push({d,lane,type:Object.keys(power)[(i/2)%5]})
-      else if(rand(100)<Math.round(93*pressure)){
+      else if(rand(100)<Math.round(93*pressure)||(city===1&&i%8===5)||(city===3&&i%6===3)){
         // Stagger the exits. Even double buses always leave a clear lane.
         open=open===0?(rand(2)?1:-1):0
-        const buses=rand(100)<67*pressure
+        const buses=city===2||(city!==3&&rand(100)<67*pressure)
         for(const x of [-1,0,1])if(x!==open)
-          road.push({d,lane:x,clearLane:open,type:buses||x===0?'Bus':'Fence'})
+          road.push({d,lane:x,clearLane:open,type:buses||(city!==3&&x===0)?'Bus':'Fence'})
       }else{
         if(open===lane)open=lane===0?(rand(2)?1:-1):0
-        road.push({d,lane,clearLane:open,type:rand(100)<30+35*pressure?'Bus':'Fence'})
+        const busChance=busBase+35*pressure
+        road.push({d,lane,clearLane:open,type:rand(100)<busChance?'Bus':'Fence'})
       }
-      d+=13.5-5.4*pressure
+      // Vary the rhythm while preserving at least 16 m between obstacle rows.
+      d+=13.5-5.4*pressure+swing*((i+3)%4<2?1:-1)*(1-pressure)
       i++
     }
   }
@@ -68,7 +74,7 @@ export function track(seed){
 }
 export function create(ids,seed=Math.floor(Math.random()*1e8)){
   return {seed,t:-3,d:0,level:0,ride:0,escort:0,armor:0,reinforceAt:0,wrecks:0,cash:0,boss:0,next:4,turn:0,drops:[],serial:0,snatched:0,
-    rice:null,nextRice:3.5,throws:0,speed:chaseSpeed(0),talkSeed:seed,nextTalk:5+seed%4,talk:null,
+    rice:null,nextRice:cityOf(seed)===4?2.8:3.5,throws:0,speed:chaseSpeed(0),talkSeed:seed,nextTalk:5+seed%4,talk:null,
     players:ids.map(id=>({id,d:0,speed:chaseSpeed(0),stride:0,recover:0,fatigue:0,slow:0,boost:0,x:0,lane:0,item:'',jump:0,stun:0,cool:0,score:0,hits:0,bumps:0,fallen:false,shot:null,talkHits:0,replyUntil:0,doubleUntil:0}))}
 }
 export function act(s,p,key){
@@ -139,7 +145,7 @@ export function tick(s,road){
     }
     // One warning at a time. The second SUV takes alternate throws.
     s.rice={t:s.t,lane,d:landing,fromEscort:!!s.escort&&s.throws%2===1}
-    const interval=4.35-2.5*pressure
+    const interval=(4.35-2.5*pressure)*(cityOf(s.seed)===4 ? .8 : 1)
     const factor=s.escort ? .58 : s.ride===2 ? .75 : 1
     s.nextRice=s.t+Math.max(1.35,interval*factor)
     s.throws++

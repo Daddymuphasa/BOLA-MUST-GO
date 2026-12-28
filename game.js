@@ -2,6 +2,7 @@ import {dialogue} from './taunts.js'
 import {api} from './client.js'
 import {swipeControls} from './gestures.js'
 import {radio} from './radio.js'
+import {cities,validCity,citySeed,cityRange,cityOf,cityGoal} from './cities.js'
 import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,rideHits,impact,power,grabTime} from './sim.js'
 import {soundBank,burst,hitDuration} from './effects.js'
 const $=id=>document.getElementById(id)
@@ -27,6 +28,37 @@ function enableAudio(){
   bank??=soundBank(audio)
 }
 $('best').textContent=amount(best)
+let cityId=Number(localStorage.bolaCity)
+const cityBest=i=>Number(localStorage.getItem('bolaDistance'+i))||0
+const star=i=>cityBest(i)>=cityGoal(i)?'★ ':''
+const cityIcon=i=>'<svg aria-hidden="true" viewBox="0 0 100 60"><use href="#place'+i+'"/></svg>'
+function selectCity(i){
+  cityId=i
+  const city=cities[i]
+  $('stamp').innerHTML=cityIcon(i)
+  $('levelNo').textContent=star(i)+'Level 0'+(i+1)+' / 05'
+  $('levelName').classList.toggle('long',i===2)
+  $('levelName').textContent=city.name
+  $('chooseCity').setAttribute('aria-label','Choose level · '+city.name)
+  $('chooseCity').title=city.route+' · '+city.tip
+  $('introCity').textContent=city.name+', Nigeria'
+  localStorage.bolaCity=i
+}
+selectCity(validCity(cityId)?cityId:0)
+function cycleCity(step){
+  selectCity((cityId+step+cities.length)%cities.length)
+  beep(430,620+cityId*70,.08)
+}
+$('cityPrev').onclick=()=>cycleCity(-1)
+$('cityNext').onclick=()=>cycleCity(1)
+$('chooseCity').onclick=()=>{
+  modal('Pick a city','<p class="goalHint">Reach the distance to earn a star. Keep running for a higher score!</p>'+cities.map((city,i)=>
+    '<button class="placeRow" aria-pressed="'+(i===cityId)+'"><span class="placeArt">'+cityIcon(i)+'</span><span>'+star(i)+city.name+'<span>'+city.tip+'</span><small>'+cityBest(i)+' / '+cityGoal(i)+' m</small></span></button>'
+  ).join(''),[['Back',()=>panel.close()]])
+  $('inside').querySelectorAll('.placeRow').forEach((row,i)=>row.onclick=()=>{
+    selectCity(i);panel.close();beep(350,760)
+  })
+}
 function beep(hz,end,len=.11){
   if(muted||!window.AudioContext)return
   enableAudio()
@@ -136,7 +168,7 @@ function playIntro(){
 }
 async function prepare(next,withIntro=false){
   if(!withIntro)beep(290,640)
-  if(!draw)modal('Loading Lagos…','',[])
+  if(!draw)modal('Loading '+cities[cityId].name+'…','',[])
   const intro=withIntro?playIntro():null
   if(!draw){
     try{draw=await (await import('./scene.js')).build(canvas)}
@@ -144,22 +176,23 @@ async function prepare(next,withIntro=false){
     if(!panel.open)return
   }
   // Warm the shaders behind the poster before the camera swings into the race.
-  if(intro&&opening.open)draw(create([1]),[],1,-3,0,0,selected)
+  if(intro&&opening.open)draw(create([1],citySeed(cityId,0)),[],1,-3,0,0,selected)
   if(intro)await intro
   next()
 }
 function solo(){
   const current=++attempt
-  const run=identity.then(()=>profile?api('start'):null).catch(()=>null)
+  const city=cityId
+  const run=identity.then(()=>profile?api('start',{city}):null).catch(()=>null)
   prepare(async()=>{
     if(profile&&!opening.open)modal('Starting run…','',[['Cancel',home]])
     const ticket=await run
-    if(current===attempt&&!playing)startSolo(ticket)
+    if(current===attempt&&!playing)startSolo(ticket,city)
   },!muted&&!introPlayed)
 }
-function startSolo(ticket){
+function startSolo(ticket,city){
   id=1
-  begin(create([1],ticket?.seed))
+  begin(create([1],ticket?.seed??citySeed(city,Math.floor(Math.random()*cityRange))))
   if(ticket)recording={id:ticket.id,inputs:[]}
 }
 $('solo').onclick=solo
@@ -205,13 +238,13 @@ $('pick').onclick=()=>{
 }
 $('multi').onclick=()=>prepare(multiplayer)
 function multiplayer(error=''){
-  modal('Multiplayer','<p>Chase together with 2–4 players. Enter a code or create a room to share.</p><p><b>'+error+'</b></p><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit room code" aria-label="Room code">',
+  modal('Multiplayer','<p>Host a chase in <b>'+cities[cityId].name+'</b> or enter a code to join a friend’s city. 2–4 players.</p><p><b>'+error+'</b></p><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit room code" aria-label="Room code">',
   [['Join room',()=>{let code=$('code').value.trim();if(/^\d{8}$/.test(code))connect(code);else multiplayer('Enter eight digits.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
 }
 function connect(code){
   modal('Connecting…','',[['Cancel',home]])
   ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/ws')
-  ws.onopen=()=>ws.send(JSON.stringify({kind:code?'join':'create',code}))
+  ws.onopen=()=>ws.send(JSON.stringify(code?{kind:'join',code}:{kind:'create',city:cityId}))
   ws.onclose=()=>{home();multiplayer('Connection lost. Try again.')}
   ws.onmessage=e=>{
     const m=JSON.parse(e.data)
@@ -229,7 +262,7 @@ function connect(code){
       const action=m.host
         ?[canStart?'Start chase':m.ids.length===1?'Waiting for players':'Waiting for crew',canStart?()=>ws.send('{"kind":"start"}'):null,'primary']
         :[ready?'Cancel ready':'Ready up',()=>ws.send(JSON.stringify({kind:'ready',ready:!ready})),'primary']
-      modal('Room '+m.code,'<p>'+m.ids.length+'/4 runners · Share the code with friends</p><ul class="roster">'+slots+'</ul><p>For team rankings, everyone must finish on separate signed-in accounts.</p>',
+      modal('Room '+m.code,'<p><b>'+cities[m.city??0].name+'</b> · '+m.ids.length+'/4 runners</p><ul class="roster">'+slots+'</ul><p>For team rankings, everyone must finish on separate signed-in accounts.</p>',
         [action,['Copy room code',async e=>{
           const button=e.currentTarget
           try{await navigator.clipboard.writeText(m.code);button.textContent='Copied!'}
@@ -243,6 +276,8 @@ function connect(code){
   }
 }
 function begin(state){
+  const index=cityOf(state.seed),city=cities[index]
+  $('call').dataset.city=city.name+' · '+cityGoal(index)+' m ★'
   recording=null;frames=0
   gestures.cancel()
   serial=lastGrab=endDelay=0
@@ -262,7 +297,8 @@ function stop(){
   gestures.cancel()
   paused=!ws
   if(paused){bank?.stopTalk();radio.duck(false)}
-  modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'',[['Continue',resume,'primary'],['Quit to menu',home]])
+  const index=cityOf(s.seed)
+  modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'<p>'+cities[index].name+' · '+cities[index].route+'<br>'+Math.floor(s.players[0].d)+' / '+cityGoal(index)+' m ★</p>',[['Continue',resume,'primary'],['Quit to menu',home]])
 }
 function resume(){panel.close();paused=false;last=performance.now()}
 $('pause').onclick=stop
@@ -312,6 +348,9 @@ document.addEventListener('keydown',e=>{
     return
   }
   if(e.target.closest?.("#fm"))return
+  if(!$('home').hidden&&!panel.open&&['ArrowLeft','ArrowRight'].includes(e.code)){
+    e.preventDefault();cycleCity(e.code==='ArrowRight'?1:-1);return
+  }
   if(!playing||e.repeat||panel.open)return
   e.preventDefault()
   if(['Escape','KeyP'].includes(e.code))stop()
@@ -443,6 +482,12 @@ function loop(now){
   const mode=danger||p.slow||ready?'danger':p.boost?'fast':''
   if($('pace').dataset.mode!==mode)$('pace').dataset.mode=mode
   writeHud('jump',ready?'Recover':'Jump')
+  const route=cityOf(s.seed),goal=cityGoal(route)
+  if(p.d>=goal&&(previous.d??0)<goal){
+    say('★ '+cities[route].name+' cleared!',680,1300)
+    if(cityBest(route)<goal)localStorage.setItem('bolaDistance'+route,goal)
+    if(cityId===route)selectCity(cityId)
+  }
   previous={...p,armor:s.armor,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
   if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
   writeHud('throw',p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit')
@@ -457,6 +502,8 @@ function loop(now){
   if(s.end||p.fallen){
     if(p.fallen&&s.t+extra-p.fallTime<1.45)return
     if(!p.fallen&&hit&&s.t+extra-hit.t<hitDuration)return
+    if(Math.floor(p.d)>cityBest(route))localStorage.setItem('bolaDistance'+route,Math.floor(p.d))
+    const nextCity=(route+1)%cities.length
     $('burst').hidden=true
     radio.update(null);playing=false;cancelAnimationFrame(raf)
     if(ws){ws.onclose=null;ws.close();ws=null}
@@ -464,9 +511,9 @@ function loop(now){
     beep(s.end==='won'?350:240,s.end==='won'?1080:55,.45)
     modal(p.fallen?'Game over!':s.end==='won'?'Cash recovered!':'He got away!',
       `<div class="tally">
-        <small>${s.players.length>1?'Team recovery':'Cash recovered'}</small>
+        <small>${cities[cityOf(s.seed)].name} · ${s.players.length>1?'Team recovery':'Cash recovered'}</small>
         <strong>${amount(s.cash)}</strong>
-        <p>He grabbed back ${amount(s.snatched)}</p>
+        <p>${p.d>=goal?'★ City cleared!':Math.floor(p.d)+' / '+goal+' m for a star'} · He grabbed back ${amount(s.snatched)}</p>
       </div>
       <div class="stats">
         <span><b>${Math.floor(p.d)} m</b>Distance</span>
@@ -475,7 +522,8 @@ function loop(now){
       </div>`+
       (s.players.length>1?s.players.slice().sort((a,b)=>b.score-a.score).map(r=>
         '<div class="runnerScore"><span>Runner '+r.id+(r===p?' (you)':'')+'</span><b>'+amount(r.score)+'</b></div>').join(''):''),
-      [[$('label').textContent==='Team'?'Multiplayer':'Run again',$('label').textContent==='Team'?()=>multiplayer():solo,'primary'],['Main menu',home]])
+      [[$('label').textContent==='Team'?'Multiplayer':'Run again',$('label').textContent==='Team'?()=>multiplayer():solo,'primary'],
+       ...(s.players.length===1&&p.d>=goal?[['Next · '+cities[nextCity].name,()=>{selectCity(nextCity);solo()},'green']]:[]),['Main menu',home]])
     if(profile&&$('label').textContent!=='Team'){
       const notice=document.createElement('p')
       $('inside').append(notice)

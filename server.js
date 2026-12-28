@@ -7,6 +7,7 @@ import {isTrustedOrigin,sessionHash,hash} from './auth.js'
 import {sql} from './store.js'
 import {result,actions} from './replay.js'
 import {create,track,tick,act} from './sim.js'
+import {cityRange,citySeed,validCity} from './cities.js'
 import {files} from './assets.js'
 import config from './vercel.json' with {type:'json'}
 const app=createServer(async(req,res)=>{
@@ -41,7 +42,7 @@ const wss=new WebSocketServer({server:app,path:'/api/ws',maxPayload:512,perMessa
 setInterval(()=>{for(const [key,q] of arrivals)if(q.until<=Date.now())arrivals.delete(key)},60000).unref()
 function send(c,data){if(c.readyState===1&&c.bufferedAmount<65536)c.send(JSON.stringify(data))}
 function lobby(r){
-  r.members.forEach((c,i)=>send(c,{kind:'lobby',id:c.id,code:r.code,host:i===0,ready:r.members.filter((m,j)=>!j||m.ready).map(m=>m.id),ids:r.members.map(m=>m.id)}))
+  r.members.forEach((c,i)=>send(c,{kind:'lobby',id:c.id,code:r.code,city:r.city,host:i===0,ready:r.members.filter((m,j)=>!j||m.ready).map(m=>m.id),ids:r.members.map(m=>m.id)}))
 }
 wss.on('connection',(c,req)=>{
   c.on('error',()=>c.terminate())
@@ -63,7 +64,9 @@ wss.on('connection',(c,req)=>{
       if(m.kind==='create'){
         let code
         do{code=randomInt(10000000,100000000).toString()}while(rooms.has(code))
-        room={code,members:[]};rooms.set(code,room)
+        const city=m.city===undefined?0:m.city
+        if(!validCity(city))return c.close(1008)
+        room={code,city,members:[]};rooms.set(code,room)
       }else if(m.kind==='join'){
         const r=typeof m.code==='string'&&rooms.get(m.code)
         if(!r||r.s||r.members.length>=4){
@@ -78,7 +81,8 @@ wss.on('connection',(c,req)=>{
       c.ready=m.ready===true
       lobby(room)
     }else if(m.kind==='start'&&room.members[0]===c&&!room.s&&room.members.length>=2&&room.members.slice(1).every(m=>m.ready)){
-      room.s=create(room.members.map(x=>x.id));room.road=track(room.s.seed);room.started=Date.now()
+      room.s=create(room.members.map(x=>x.id),citySeed(room.city,randomInt(cityRange)))
+      room.road=track(room.s.seed);room.started=Date.now()
       room.matchId=randomUUID()
       room.expected=room.members.length
       for(const member of room.members)member.started=true

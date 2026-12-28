@@ -1,7 +1,8 @@
 import {test,after} from 'node:test'
 import assert from 'node:assert/strict'
-import {once} from 'node:events'
+import {once,on} from 'node:events'
 import WebSocket from 'ws'
+import {cityOf} from './cities.js'
 
 process.env.NODE_ENV='test'
 delete process.env.DATABASE_URL
@@ -25,16 +26,30 @@ test('room codes have eight digits and the host controls starting',async t=>{
   t.after(()=>{host.terminate();guest.terminate()})
   await Promise.all([once(host,'open'),once(guest,'open')])
   const receive=async c=>JSON.parse((await once(c,'message'))[0])
-  host.send(JSON.stringify({kind:'create'}))
+  host.send(JSON.stringify({kind:'create',city:2}))
   const {code}=await receive(host)
   assert.match(code,/^\d{8}$/)
-  guest.send(JSON.stringify({kind:'join',code}))
+  guest.send(JSON.stringify({kind:'join',code,city:4}))
   const first=await receive(guest)
   assert.equal(first.host,false)
+  assert.equal(first.city,2)
   assert.equal(first.ids.length,2)
   guest.send(JSON.stringify({kind:'ready',ready:true}))
   assert.equal((await receive(guest)).ready.length,2)
   guest.send(JSON.stringify({kind:'start'}))
   guest.send(JSON.stringify({kind:'ready',ready:false}))
   assert.equal((await receive(guest)).kind,'lobby')
+  guest.send(JSON.stringify({kind:'ready',ready:true}))
+  assert.equal((await receive(guest)).city,2)
+  const state=async socket=>{
+    for await(const [data] of on(socket,'message',{signal:AbortSignal.timeout(5000)})){
+      const m=JSON.parse(data)
+      if(m.kind==='state')return m.s
+    }
+  }
+  const both=Promise.all([state(host),state(guest)])
+  host.send(JSON.stringify({kind:'start'}))
+  const [a,b]=await both
+  assert.equal(a.seed,b.seed)
+  assert.equal(cityOf(a.seed),2)
 })

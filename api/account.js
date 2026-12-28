@@ -2,6 +2,7 @@ import {randomUUID,randomInt} from 'node:crypto'
 import {session,challenge,login,logout,isTrustedOrigin,check,hash,audit} from '../auth.js'
 import {sql} from '../store.js'
 import {replay} from '../replay.js'
+import {cityRange,citySeed,validCity} from '../cities.js'
 
 async function read(req){
   check(req.method==='POST',405)
@@ -90,7 +91,9 @@ async function handle(req,res){
   const now=Date.now()
   if(op==='start'){
     await limit(req,'start',30)
-    const id=randomUUID(),seed=randomInt(100000000)
+    const city=body.city===undefined?0:body.city
+    check(validCity(city),400)
+    const id=randomUUID(),seed=citySeed(city,randomInt(cityRange))
     await sql("INSERT INTO runs(id,player,mode,seed,started) VALUES(?,?,'solo',?,?)",id,user.id,seed,now)
     return {id,seed}
   }
