@@ -17,6 +17,9 @@ button:disabled{opacity:.5;cursor:default}
 p{color:#bfd0cb;overflow-wrap:anywhere}
 .divider,nav{margin:22px 0 14px}
 #google{min-height:44px;max-width:400px}
+#google[aria-busy=true]{position:relative}
+#google[aria-busy=true]> *{visibility:hidden}
+#google[aria-busy=true]::before{content:'Loading Google sign-in…';position:absolute;inset:0;display:flex;align-items:center}
 #googleHelp{margin:10px 0 20px;font-size:15px}
 #googleHelp p{margin:5px 0}
 #googleMode,#copyAccount{display:inline-flex;align-items:center;min-height:40px;text-decoration:underline}

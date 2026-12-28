@@ -92,11 +92,19 @@ async function signIn(clientId){
   for(const provider of ['ethereum','solana'])$(provider).onclick=()=>wallet(provider)
   if(!clientId){$('google').textContent='Google sign-in is awaiting setup.';return}
   const box=$('google')
-  const popup=new URLSearchParams(location.search).get('google')==='popup'
-  const chooser='IdentityCredential' in window&&!popup
+  let loading
+  function ready(){
+    clearTimeout(loading)
+    box.removeAttribute('aria-busy')
+    box.removeEventListener('load',onFrameLoad,true)
+  }
+  function onFrameLoad(event){
+    if(event.target.tagName==='IFRAME')ready()
+  }
+  const chooser='IdentityCredential' in window&&new URLSearchParams(location.search).get('google')==='chooser'
   $('googleHelp').hidden=false
-  if(popup){
-    $('googleMode').href='/account.html'
+  if(!chooser){
+    $('googleMode').href='/account.html?google=chooser'
     $('googleMode').textContent='Try the browser account chooser'
   }
   $('googleMode').hidden=!('IdentityCredential' in window)
@@ -108,6 +116,7 @@ async function signIn(clientId){
     }catch{status('Open this link in your browser — '+url)}
   }
   function retry(message){
+    ready()
     const button=el('button','Retry Google sign-in')
     button.onclick=()=>location.reload()
     box.replaceChildren(el('p',message),button)
@@ -132,11 +141,13 @@ async function signIn(clientId){
     },expiresIn*1000-(Date.now()-started))
     function opening(){
       if(submitted)return
+      ready()
       status('Opening Google… Check for an account chooser or a new tab.')
       clearTimeout(hint)
       hint=setTimeout(()=>{
         status(chooser?'Nothing opened? Try the Google popup below or copy the link to your browser.':
-          'Nothing opened? Allow popups for this site or copy the link to your browser.')
+          $('googleMode').hidden?'Nothing opened? Allow popups for this site or copy the link to your browser.':
+            'Nothing opened? Try the account chooser below or allow popups for this site.')
       },5000)
     }
     id.initialize({client_id:clientId,nonce:payload,use_fedcm_for_button:chooser,callback:async response=>{
@@ -164,7 +175,14 @@ async function signIn(clientId){
         retry('Start a fresh Google sign-in to try again.')
       }
     }})
+    // GIS can paint a placeholder before its cross-origin frame accepts taps.
     box.replaceChildren()
+    box.setAttribute('aria-busy','true')
+    box.addEventListener('load',onFrameLoad,true)
+    loading=setTimeout(()=>{
+      if(box.querySelector('iframe'))ready()
+      else retry('Google could not display its sign-in button.')
+    },12000)
     id.renderButton(box,{theme:'outline',size:'large',shape:'pill',text:'continue_with',locale:'en',
       width:Math.min(400,box.clientWidth),click_listener:opening})
   }catch(e){
