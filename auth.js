@@ -60,6 +60,12 @@ export async function logout(req,res){
   for(const k of ['user','google','challenge','registration'])clearCookie(res,k)
 }
 export async function challenge(req,res,{provider,address,chain},owner=null){
+  // Tabs share the same HttpOnly cookie. Keep its one-use nonce until login
+  // consumes it, without extending either the database or cookie expiry.
+  if(!owner&&provider==='google'&&process.env.GOOGLE_CLIENT_ID&&token(req,'google')!==hash('')){
+    const [active]=await sql("SELECT payload,expires FROM challenges WHERE token=? AND provider='google' AND expires>?",token(req,'google'),Date.now()+60000)
+    if(active)return {payload:active.payload,expiresIn:Math.floor((Number(active.expires)-Date.now())/1000)}
+  }
   const nonce=secret(),ticket=secret(),expires=Date.now()+300000
   const domain=new URL(origin).host
   const issuedAt=new Date(),expirationTime=new Date(expires)
@@ -95,8 +101,10 @@ export async function login(req,res,{proof,provider:method},owner=null){
   if(!owner)check(providers.includes(method))
   const keyName=owner?'registration':method==='google'?'google':'challenge'
   const digest=owner?hash('register:'+sessionHash(req)+token(req,'registration')):token(req,keyName)
+  if(keyName==='google'&&digest===hash(''))throw Object.assign(Error('Missing sign-in cookie'),{status:401,reason:'cookie'})
   const [c]=await sql('DELETE FROM challenges WHERE token=? AND expires>? RETURNING *',digest,Date.now())
   cookie(res,keyName,'',0)
+  if(keyName==='google'&&!c)throw Object.assign(Error('Expired sign-in'),{status:401,reason:'expired'})
   check(c&&(owner||c.provider===method)&&(c.provider==='google')===(keyName==='google'),401)
   let {provider,subject,payload}=c,label=subject
   try{
@@ -109,7 +117,14 @@ export async function login(req,res,{proof,provider:method},owner=null){
       const identity=await googleIdentity(proof,payload,googleKeys)
       subject=identity.subject;label=identity.label
     }
-  }catch{check(false,401)}
+  }catch(e){
+    if(keyName==='google'){
+      if(e.code==='ERR_JWKS_TIMEOUT'||e.code==='ERR_JOSE_GENERIC'||e.cause?.code)
+        throw Object.assign(Error('Google key lookup failed'),{status:503,reason:'google_unavailable'})
+      throw Object.assign(Error('Google verification failed'),{status:401,reason:'google_verification'})
+    }
+    check(false,401)
+  }
   if(owner){
     check(['ethereum','solana'].includes(provider))
     const network=provider==='ethereum'?'bsc':'solana'

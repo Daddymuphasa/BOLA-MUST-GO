@@ -88,10 +88,25 @@ async function snapshot(){
 }
 async function signIn(clientId){
   $('signin').hidden=false
-  status('Sign in to keep verified scores across devices.')
+  status('New here? Continue with Google to create your profile and save your scores.')
   for(const provider of ['ethereum','solana'])$(provider).onclick=()=>wallet(provider)
   if(!clientId){$('google').textContent='Google sign-in is awaiting setup.';return}
   const box=$('google')
+  const popup=new URLSearchParams(location.search).get('google')==='popup'
+  const chooser='IdentityCredential' in window&&!popup
+  $('googleHelp').hidden=false
+  if(popup){
+    $('googleMode').href='/account.html'
+    $('googleMode').textContent='Try the browser account chooser'
+  }
+  $('googleMode').hidden=!('IdentityCredential' in window)
+  $('copyAccount').onclick=async()=>{
+    const url=location.origin+'/account.html'
+    try{
+      await navigator.clipboard.writeText(url)
+      status('Link copied. Paste it in Chrome, Safari or Edge to open the game there.')
+    }catch{status('Open this link in your browser — '+url)}
+  }
   function retry(message){
     const button=el('button','Retry Google sign-in')
     button.onclick=()=>location.reload()
@@ -100,33 +115,58 @@ async function signIn(clientId){
   const started=Date.now()
   const library=new Promise((resolve,reject)=>{
     const script=document.createElement('script')
-    const timer=setTimeout(reject,12000)
-    script.src='https://accounts.google.com/gsi/client'
+    const timer=setTimeout(reject,20000)
+    script.src='https://accounts.google.com/gsi/client?hl=en'
     script.onload=()=>{clearTimeout(timer);resolve(window.google?.accounts?.id)}
     script.onerror=()=>{clearTimeout(timer);reject()}
     document.head.append(script)
   })
   try{
     const [id,{payload,expiresIn}]=await Promise.all([library,api('challenge',{provider:'google'})])
-    const expiry=setTimeout(()=>retry('Google sign-in expired.'),expiresIn*1000-(Date.now()-started))
-    let submitted=false
-    id.initialize({client_id:clientId,nonce:payload,callback:async response=>{
+    let submitted=false,hint
+    const expiry=setTimeout(()=>{
+      clearTimeout(hint)
+      submitted=true
+      status('Your sign-in window expired. Please try again.')
+      retry('Start a new Google sign-in.')
+    },expiresIn*1000-(Date.now()-started))
+    function opening(){
+      if(submitted)return
+      status('Opening Google… Check for an account chooser or a new tab.')
+      clearTimeout(hint)
+      hint=setTimeout(()=>{
+        status(chooser?'Nothing opened? Try the Google popup below or copy the link to your browser.':
+          'Nothing opened? Allow popups for this site or copy the link to your browser.')
+      },5000)
+    }
+    id.initialize({client_id:clientId,nonce:payload,use_fedcm_for_button:chooser,callback:async response=>{
       if(submitted)return
       submitted=true
       clearTimeout(expiry)
+      clearTimeout(hint)
+      status('Checking your Google account…')
       box.textContent='Signing in with Google…'
       $('signin').inert=true
       try{
+        if(!response?.credential)throw {reason:'google_verification'}
         await api('login',{provider:'google',proof:response.credential})
-        location.replace('/account.html')
+        const {user}=await api('me')
+        if(user?.provider!=='google')throw {reason:'cookie'}
+        history.replaceState(null,'','/account.html')
+        showProfile(user).catch(error)
       }catch(e){
         $('signin').inert=false
-        error(e)
+        if(e.reason==='cookie')status('Your sign-in cookie is missing. Allow cookies for this site and try again.')
+        else if(e.reason==='expired')status('This Google request expired or was already used. Please try again.')
+        else if(e.reason==='google_unavailable')status('Could not reach Google to check your account. Try again shortly.')
+        else if(e.reason==='google_verification')status('Google could not verify this sign-in. Please choose your account again.')
+        else error(e)
         retry('Start a fresh Google sign-in to try again.')
       }
     }})
     box.replaceChildren()
-    id.renderButton(box,{theme:'outline',size:'large',shape:'pill',width:Math.min(400,box.clientWidth)})
+    id.renderButton(box,{theme:'outline',size:'large',shape:'pill',text:'continue_with',locale:'en',
+      width:Math.min(400,box.clientWidth),click_listener:opening})
   }catch(e){
     if(e?.status)error(e)
     retry('Google sign-in could not load. Check your connection or open this page in your browser.')
@@ -177,6 +217,10 @@ async function init(){
     return show()
   }
   if(!user)return signIn(google)
+  return showProfile(user)
+}
+async function showProfile(user){
+  $('signin').hidden=true
   $('title').textContent='My runs'
   $('admin').hidden=!user.admin
   status(user.label+' · Last 25 verified runs')

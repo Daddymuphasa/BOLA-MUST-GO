@@ -17,6 +17,12 @@ button:disabled{opacity:.5;cursor:default}
 p{color:#bfd0cb;overflow-wrap:anywhere}
 .divider,nav{margin:22px 0 14px}
 #google{min-height:44px;max-width:400px}
+#googleHelp{margin:10px 0 20px;font-size:15px}
+#googleHelp p{margin:5px 0}
+#googleMode,#copyAccount{display:inline-flex;align-items:center;min-height:40px;text-decoration:underline}
+#googleMode[hidden]{display:none}
+#copyAccount{padding:0;border:none;background:none;color:#ffda50}
+#google iframe{touch-action:manipulation}
 #signin > button{display:flex;justify-content:space-between;width:100%;margin:10px 0;padding:16px}
 #signin > button span{font-size:15px}
 #stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px;margin-top:24px}

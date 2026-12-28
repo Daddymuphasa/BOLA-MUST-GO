@@ -162,6 +162,8 @@ export default async function account(req,res){
         /timeout/i.test(e.message)?'timeout':'dependency'
       console.error('Account service unavailable',e.code||e.name,reason)
     }
-    res.end(JSON.stringify({error:res.statusCode}))
+    const reason=['cookie','expired','google_unavailable','google_verification'].includes(e.reason)?e.reason:undefined
+    if(reason&&process.env.NODE_ENV!=='test')console.warn('Google sign-in failed',reason)
+    res.end(JSON.stringify({error:res.statusCode,reason}))
   }
 }
