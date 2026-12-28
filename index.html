@@ -8,18 +8,59 @@
 <symbol id="sound" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
 <symbol id="silent" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Z"/><path fill="none" stroke="currentColor" stroke-width="2.4" d="m16 9 6 6m0-6-6 6"/></symbol>
 <symbol id="cup" viewBox="0 0 24 24"><path d="M5 2h14v2h5q0 9-7 9-1 2-4 3v3h5v3H6v-3h5v-3q-3-1-4-3-7 0-7-9h5zm0 4H2q.5 4 4 5zm14 0-1 5q3.5-1 4-5z" fill-rule="evenodd"/></symbol>
+<symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="5"/><path d="M2 22a10 9 0 0 1 20 0Z"/></symbol>
+<symbol id="runner" viewBox="0 0 24 24"><circle cx="16" cy="3.5" r="2.7"/><path d="M4 10l4-4 5 2 4 5 5-2m-9-3-3 7 5 2-1 5m-4-7-4 5H2" stroke="currentColor" fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="chevrons" viewBox="0 0 24 24"><path d="M1 4h5l6 8-6 8H1l6-8zm9 0h5l6 8-6 8h-5l6-8z"/></symbol>
+<symbol id="ranking" viewBox="0 0 24 24"><path d="M1 21V10h6v11zm8 0V3h6v18zm8 0v-7h6v7z"/></symbol>
 </defs></svg>
 <main id="home">
-<header><div class="city"><i></i>LAGOS, NIGERIA</div><a id="account" href="/account.html">Sign in</a><button id="crew">Cast</button><button id="audio" aria-label="Toggle sound"><svg><use href="#sound"/></svg></button><button id="help" aria-label="How to play">?</button></header>
+<header>
+  <div class="city"><i></i>Lagos, Nigeria</div>
+  <div class="masthead">The Eko <em>Express</em></div>
+  <a id="account" href="/account.html"><svg><use href="#person"/></svg><span id="accountLabel">Sign in</span></a>
+  <button id="audio" aria-label="Toggle sound" aria-pressed="true"><svg><use href="#sound"/></svg></button>
+  <button id="help" aria-label="How to play">?</button>
+</header>
+<div class="frontpage">
 <section class="hero">
-<h1><span>BOLA</span><span>MUST GO!</span></h1>
-<p>Chase the thief. Get our money back!</p>
+<div class="edition"><span>Special edition</span> Street chase</div>
+<h1 aria-label="Bola Must Go!">
+<svg viewBox="0 0 460 260" aria-hidden="true">
+<defs>
+  <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(25)"><circle cx="2" cy="2" r="1" fill="#f8ebca" opacity=".22"/></pattern>
+  <g id="letters" fill-rule="evenodd" stroke-linejoin="round">
+    <g fill="#171d20"><path id="topLine" d="M13 4L73 2Q111 1 110 34Q110 56 91 65Q114 70 112 100Q111 137 72 137L13 138ZM52 32V55Q72 56 72 42Q72 29 52 32M52 82V108Q74 110 74 94Q74 80 52 82
+    M168 0Q221 -2 220 62L219 83Q217 140 165 140Q113 140 116 73L117 48Q120 1 168 0M168 34Q157 34 157 58V86Q157 108 167 108Q178 108 178 85L179 55Q179 33 168 34
+    M228 4L271 1L268 99L306 96L302 137H225Z
+    M343 3L397 0L424 137H380L377 114H347L341 138H299ZM354 84H374L366 38Z"/>
+    </g><g fill="#c53020"><path id="bottomLine" d="M0 147L35 145L44 184L57 145H89L87 240L58 242L60 197L46 232H36L26 196L24 241H-5Z
+    M95 146H125L123 207Q123 217 130 217Q137 217 137 206L139 145H168L166 206Q165 243 129 243Q91 243 93 209Z
+    M233 149L226 174Q201 163 201 174C201 184 236 184 234 211Q233 256 170 238L176 212Q203 224 204 214C205 204 170 204 172 174Q174 135 233 149
+    M237 146L303 144L301 174L283 173L280 240L249 242L252 174H235Z
+    M377 148L369 174Q340 161 340 198Q340 222 352 216V205H345V185H379L377 235Q305 263 309 194Q312 129 377 148
+    M420 143Q456 141 454 190Q453 244 416 243Q379 243 382 194Q383 144 420 143M419 168Q411 168 411 194Q410 218 416 218Q424 218 424 194Q426 168 419 168
+    M460 144L493 141L482 204L459 206ZM457 213L483 211L480 239L454 241Z"/></g>
+  </g>
+</defs>
+<g fill-rule="evenodd" transform="translate(31 6) skewX(-6) scale(.855 .97)">
+  <use href="#letters"/>
+  <use href="#topLine" fill="url(#dots)"/><use href="#bottomLine" fill="url(#dots)"/>
+</g>
+<path fill="#c53020" d="M405 40l31-28-15 34zm10 17 43-13-36 24zm9 19 25 1-24 10z"/>
+</svg>
+</h1>
+<p>Chase him down.<br>Get our money back!</p>
 <div class="actions">
-<button class="primary" id="solo"><svg><use href="#play"/></svg>Play Solo</button>
-<button class="green" id="multi"><svg><use href="#people"/></svg>Multiplayer</button>
-<a href="/ranks.html" class="boardLink"><svg><use href="#cup"/></svg>Leaderboard</a>
+<button class="primary" id="solo"><svg><use href="#play"/></svg>Play solo<span class="ticket" aria-hidden="true"></span><svg><use href="#chevrons"/></svg></button>
+<button class="green" id="multi"><svg><use href="#people"/></svg>Multiplayer<span class="ticket" aria-hidden="true"></span><svg><use href="#chevrons"/></svg></button>
 </div></section>
-<footer><svg><use href="#cup"/></svg>Personal best <strong id="best">₦0</strong></footer>
+<figure class="leadPhoto" aria-label="A crowd chases a politician carrying a bag of cash"><figcaption>On the run <span>Lagos waterfront</span></figcaption></figure>
+</div>
+<footer>
+<div class="record"><svg><use href="#cup"/></svg><div>Personal best<strong id="best">₦0</strong></div></div>
+<button id="crew"><svg><use href="#runner"/></svg>Characters</button>
+<a href="/ranks.html" class="boardLink"><svg><use href="#ranking"/></svg>Leaderboard</a>
+</footer>
 </main>
 <section id="viewer" hidden>
   <button id="back">‹ Menu</button>
@@ -44,7 +85,7 @@
 <div class="controls"><button id="left" aria-label="Left">◀</button><button id="right" aria-label="Right">▶</button><button id="jump">Jump</button><button id="throw" class="primary">Spit</button></div>
 <div id="hint">← → MOVE　 ↑ JUMP　 SPACE THROW</div></section>
 <div id="burst" hidden aria-hidden="true"><em></em><span></span></div>
-<dialog id="panel"><div id="inside"></div></dialog>
+<dialog id="panel" aria-labelledby="dialogTitle"><div id="inside"></div></dialog>
 <dialog id="opening" aria-label="Opening speech">
   <audio id="introAudio" src="/intro.mp3" preload="none"></audio>
   <div class="speech">

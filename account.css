@@ -34,3 +34,46 @@ td button{color:#ffd229;background:none;border:none;padding:0}
 #wallets>div{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid #33565a}
 #wallets code{grid-column:1/-1;color:#83ecc8;overflow-wrap:anywhere}
 details{padding:12px 0;color:#ffda50}summary{cursor:pointer}
+
+@font-face{font-family:Cond;src:url(/barlow-condensed.woff2)}
+:is(.player,.rankings) header{background:#061518ed;border-bottom:1px solid #34534f;padding-block:16px}
+:is(.player,.rankings) header a,.player #signin>a{display:inline-flex;align-items:center;min-height:44px;font:19px Cond;letter-spacing:1px;text-transform:uppercase;text-decoration:none}
+:is(.player,.rankings) a:hover{text-decoration:underline;text-underline-offset:5px}
+:is(.player,.rankings) h1{color:#ffce22;text-shadow:1px 3px #b52e10,3px 6px #020808;letter-spacing:1px}
+:is(.player,.rankings) small,.player .divider{font:16px Cond;letter-spacing:2px}
+.player main{background:#06181bec;border:0;border-top:5px solid #ffce22;border-radius:4px;box-shadow:0 7px #010a0cb3}
+.player #signin>button{border-radius:5px;background:#113638;border-color:#52706a}
+.player #signin>button span{color:#ffda46}
+.player #signin>button:hover{background:#075345;color:white}
+.player #signin p{font-size:15px}
+.player .divider{display:flex;align-items:center;gap:10px}
+.player .divider:after{content:"";height:1px;background:#395454;flex:1}
+:is(.player,.rankings) :focus-visible{outline:3px solid white;outline-offset:4px}
+@media(max-width:550px){
+ :is(.player,.rankings) header{padding-block:6px}
+ .player main{margin-top:18px}
+ .player #signin>button{font-size:15px;padding:12px}
+}
+
+body:is(.player,.rankings){background:#f8ebca radial-gradient(#793d121b .8px,transparent 1px) 0 0/4px 4px;color:#171d20}
+:is(.player,.rankings) header{background:#171d20;color:#f8ebca}
+:is(.player,.rankings) header a{color:#f8ebca}
+:is(.player,.rankings) main{border-radius:0;background:none;border:none;box-shadow:none}
+.player main{padding:0;margin:5vh auto}
+:is(.player,.rankings) h1{font:bold italic clamp(38px,8vw,78px)/1.04 Georgia,serif;letter-spacing:-.065em;color:#171d20;text-shadow:none;transform:none;border-block:4px double;padding:12px 0;width:100%}
+:is(.player,.rankings) small,.player .divider,.player main a,.player details{color:#a52619}
+:is(.player,.rankings) main p{color:#384649}
+.player .divider:after{background:#171d20}
+.player #signin>button,.player #history button{background:#171d20;color:#fff3d3;border:none;border-radius:0}
+.player #signin>button:hover{background:#a52619}
+.player #wallets code{color:#07594c}
+.player table{color:#fff4d8}
+.player #history td button{color:#ffda50}
+.rankings #display,.rankings aside{color:#f8ebca;background:#171d20;border-radius:0;border:none}
+.rankings .empty p{color:#ebddbd}
+.rankings #sync{color:#30594f}
+.rankings nav{background:none;border-bottom:2px solid #171d20;padding:0;gap:0;border-radius:0}
+.rankings nav button{color:#171d20;border-radius:0}
+.rankings nav button[aria-pressed=true],.rankings .play,.player #history #logout{background:#c53020;color:white;transform:none;box-shadow:none;border-radius:0}
+.rankings .play{font:21px Cond;text-transform:uppercase}
+:is(.rankings,.player) :focus-visible{outline-color:#00846b}

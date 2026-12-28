@@ -1,10 +1,16 @@
 import {taunts} from './taunts.js'
+import {readFileSync} from 'node:fs'
+import {normalizeFeed} from './bulletins.js'
 
 export const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.png','turnaround.png','actors.js','reaction.wav','effects.js','radio.js','lagos.mp3'].map(f=>['/'+f,f]))
 files.set('/','index.html')
 files.set('/intro.mp3','intro.mp3')
 files.set('/taunts.js','taunts.js')
 files.set('/gestures.js','gestures.js')
+files.set('/bulletins.js','bulletins.js')
+files.set('/broadcast/playlist.json','broadcast/playlist.json')
+for(const item of normalizeFeed(JSON.parse(readFileSync(new URL('./broadcast/playlist.json',import.meta.url),'utf8'))))
+  files.set(item.src,item.src.slice(1))
 for(const name of ['ranks.html','ranks.css','ranks.js'])files.set('/'+name,name)
 for(const name of ['account.html','admin.html','account.css','account.js','client.js'])files.set('/'+name,name)
 for(const {file,replyFile} of taunts){

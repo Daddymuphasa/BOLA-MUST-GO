@@ -6,3 +6,4 @@ music-40s-a74d53459cba.*
 /dist/
 .env*
 .bola.sqlite*
+/.studio/

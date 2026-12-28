@@ -8,7 +8,7 @@ const $=id=>document.getElementById(id)
 let profile,recording,frames=0,attempt=0
 const identity=api('me').then(({user})=>{
   profile=user
-  if(user)$('account').textContent='My runs'
+  if(user)$('accountLabel').textContent='My runs'
 }).catch(()=>{})
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const panel=$('panel'),canvas=document.createElement('canvas')
@@ -36,11 +36,11 @@ function beep(hz,end,len=.11){
   o.connect(v).connect(audio.destination);o.start();o.stop(t+len)
 }
 $('audio').onclick=()=>{
-  muted=!muted;radio.mute(muted);if(muted)bank?.stop()
+  muted=!muted;$('audio').setAttribute('aria-pressed',String(!muted));radio.mute(muted);if(muted)bank?.stop()
   $('audio').querySelector('use').setAttribute('href',muted?'#silent':'#sound');beep(330,690)
 }
 function modal(title,html,buttons){
-  $('inside').innerHTML='<h2>'+title+'</h2>'+html
+  $('inside').innerHTML='<h2 id="dialogTitle">'+title+'</h2>'+html
   buttons.forEach(([label,action,style])=>{
     const b=document.createElement('button');b.textContent=label;b.onclick=action;b.className=style||'';b.disabled=!action
     $('inside').append(b)
@@ -55,8 +55,26 @@ function home(){
   if(ws){ws.onclose=null;ws.onmessage=null;ws.close();ws=null}
   panel.close();canvas.hidden=$('hud').hidden=true;$('home').hidden=false
 }
-$('help').onclick=()=>modal('How to play',
-  '<p>Endless chase · The chase speeds up continuously. Each ₦20k increases the pace. He upgrades to a keke, then an SUV, then one escort. The two SUVs take turns throwing rice. Land 5 team hits across any rides to put him on foot for at least 5 seconds. Jump or dodge the rice rings. Stay within 19 m. Two bus or fence collisions end your run. Rice only slows you down. Jump or swipe up when RECOVER appears after a trip or rice hit. Get within 4.7 m for double damage and cash.</p><p><b>← → or A / D</b> · Collect glowing items and dodge buses. <b>↑ or W</b> jumps barriers. On phones, swipe left or right to move, up to jump or recover, and down to throw.</p><p><b>Space or swipe down</b> · Throw. Empty hands? Spit in his lane.</p><p><b>Rage bait</b> · Land two hits during a taunt. Press R or swipe across the Talk Back prompt within 4 seconds for 2× cash for 10 seconds.</p><p>'+items.map(k=>k+' '+power[k]).join(' · ')+'</p><p>Each damage point drops ₦1,000. Match his lane with an item for ₦3,000 extra. Otherwise he can grab some back. Hit him again quickly to stop him!</p><p>This chase is fictional political satire.</p>',[['Got it',home,'primary']])
+$('help').onclick=()=>modal('How to play',`
+  <div class="guide">
+    <p>Grab items and hit him to recover cash. Stay within <b>19 m</b>. Two collisions with buses or fences end your run.</p>
+    <dl>
+      <dt>Move</dt><dd>← → or A / D <span>Swipe sideways</span></dd>
+      <dt>Jump / recover</dt><dd>↑ or W <span>Swipe up</span></dd>
+      <dt>Throw / spit</dt><dd>Space <span>Swipe down</span></dd>
+      <dt>Talk back</dt><dd>R <span>Swipe on prompt</span></dd>
+    </dl>
+    <details><summary>Rice and vehicles</summary>
+      <p>Dodge the landing rings. Rice slows you down. Jump when RECOVER appears for a burst of speed.</p>
+      <p>Every ₦20,000 speeds up the chase. He gets a keke, then an SUV, then one escort. Both SUVs throw rice. Five team hits put him back on foot for at least five seconds.</p>
+    </details>
+    <details><summary>Damage and bonus cash</summary>
+      <p>Get within 4.7 m for double cash and damage. Each point drops ₦1,000. Hit his lane with an item for ₦3,000 extra. Hit again quickly before he grabs the money back.</p>
+      <p><b>Damage</b> · ${items.map(k=>k+' '+power[k]).join(' · ')}</p>
+      <p>Hit him twice during a taunt, then talk back within four seconds for double cash for ten seconds.</p>
+    </details>
+    <small>Fictional political satire</small>
+  </div>`,[['Got it',home,'primary']])
 const opening=$('opening'),introAudio=$('introAudio')
 let introPlayed=false
 const speechTimeLeft=()=>Math.max(0,(introAudio.duration||12.68)-introAudio.currentTime)
@@ -187,7 +205,7 @@ $('pick').onclick=()=>{
 }
 $('multi').onclick=()=>prepare(multiplayer)
 function multiplayer(error=''){
-  modal('Multiplayer','<p>Team up with 2–4 runners on this server. Share your room code with friends.</p><p><b>'+error+'</b></p><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit room code" aria-label="Room code">',
+  modal('Multiplayer','<p>Chase together with 2–4 players. Enter a code or create a room to share.</p><p><b>'+error+'</b></p><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit room code" aria-label="Room code">',
   [['Join room',()=>{let code=$('code').value.trim();if(/^\d{8}$/.test(code))connect(code);else multiplayer('Enter eight digits.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
 }
 function connect(code){
@@ -332,6 +350,11 @@ for(const surface of [canvas,$('taunt')]){
 function say(text,hz,end,duration=.87){
   $('toast').textContent=text;notice=s.t+duration;beep(hz,end,.17)
 }
+// Keep static HUD text out of layout and accessibility updates between changes.
+function writeHud(id,value){
+  const el=$(id),text=String(value)
+  if(el.textContent!==text)el.textContent=text
+}
 function loop(now){
   if(!playing)return
   raf=requestAnimationFrame(loop)
@@ -380,7 +403,7 @@ function loop(now){
   else burst($('burst'),hit,hit?s.t+extra-hit.t:0,spot)
   const call=s.t<0?Math.ceil(-s.t):s.t<.55?'Oya!':''
   if(call!==previous.call&&call)beep(call==='Oya!'?750:430,300)
-  $('call').textContent=call
+  writeHud('call',call)
   if(p.item&&p.item!==previous.item)say(p.item+' · '+power[p.item]+' DMG',510,1200)
   if(p.bumps>previous.bumps)say(p.fallen?'Down!':'Last chance!',160,55)
   if(p.crash&&p.crash.t!==previous.crash?.t&&!muted)bank?.cue(p.crash.type,.62)
@@ -390,13 +413,17 @@ function loop(now){
   if(s.t>=notice||s.t<0)$('toast').textContent=''
   const target=(Math.floor(s.cash/upgradeCash)+1)*upgradeCash
   const upgraded=s.ride>previous.ride||s.escort>previous.escort
-  $('upgradeLabel').textContent=s.escort?'Speed up':'Upgrade'
-  $('money').textContent=amount(s.cash)
-  $('cash').max=rideHits
-  $('cash').value=s.armor
-  $('cash').hidden=!s.ride
-  $('dist').textContent=s.reinforceAt>s.t&&s.level<Math.floor(s.cash/upgradeCash)?'In '+Math.ceil(s.reinforceAt-s.t)+'s':'₦'+target+'k'
-  $('track').value=s.cash%upgradeCash
+  writeHud('upgradeLabel',s.escort?'Speed up':'Upgrade')
+  if(previous.cash!==s.cash){
+    writeHud('money',amount(s.cash))
+    $('track').value=s.cash%upgradeCash
+  }
+  if(previous.ride!==s.ride||previous.armor!==s.armor){
+    $('cash').max=rideHits
+    $('cash').value=s.armor
+    $('cash').hidden=!s.ride
+  }
+  writeHud('dist',s.reinforceAt>s.t&&s.level<Math.floor(s.cash/upgradeCash)?'In '+Math.ceil(s.reinforceAt-s.t)+'s':'₦'+target+'k')
   const gap=s.d+lead-p.d
   const danger=s.rice&&s.rice.d>p.d&&Math.abs(s.rice.lane-p.x)<.65
   const ready=p.recover>0&&p.stun<.55&&p.slow<1.53
@@ -412,13 +439,15 @@ function loop(now){
   else if(upgraded&&crashAge>.58&&!p.fallen)
     say((s.escort?'Two-car convoy':vehicle(s.ride))+' · '+s.speed.toFixed(1)+' m/s',110,660,.44)
   const status=ready?'RECOVER!':danger?'Rice! Dodge':p.slow?'Slowed':p.stun?'Tripped':p.boost?'Sprint':vehicle(s.ride)
-  $('pace').textContent=p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · 1 escort':'')+' · '+s.armor+(s.armor===1?' hit left':' hits left'):'')
-  $('pace').dataset.mode=danger||p.slow||ready?'danger':p.boost?'fast':''
-  $('jump').textContent=ready?'Recover':'Jump'
-  previous={...p,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
+  writeHud('pace',p.fallen?'DOWN · 2/2':(p.bumps?'1/2 · ':'')+status+' · '+gap.toFixed(1)+' m · ×'+multiplier(gap)+(s.ride?(s.escort?' · 1 escort':'')+' · '+s.armor+(s.armor===1?' hit left':' hits left'):''))
+  const mode=danger||p.slow||ready?'danger':p.boost?'fast':''
+  if($('pace').dataset.mode!==mode)$('pace').dataset.mode=mode
+  writeHud('jump',ready?'Recover':'Jump')
+  previous={...p,armor:s.armor,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
   if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
-  $('throw').textContent=p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit'
-  $('throw').style.opacity=p.cool>0?.64:1
+  writeHud('throw',p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit')
+  const opacity=p.cool>0?'0.64':'1'
+  if($('throw').style.opacity!==opacity)$('throw').style.opacity=opacity
   if(hud.classList.contains('swiping')){
     const up=ready?'↑ Recover':'↑ Jump'
     const down='↓ '+(p.item||'Spit')+(p.cool>0?' · '+p.cool.toFixed(1)+'s':'')
@@ -434,8 +463,18 @@ function loop(now){
     best=Math.max(best,p.score);localStorage.bolaBest=best;$('best').textContent=amount(best)
     beep(s.end==='won'?350:240,s.end==='won'?1080:55,.45)
     modal(p.fallen?'Game over!':s.end==='won'?'Cash recovered!':'He got away!',
-      (p.fallen?'<p>Two collisions. You fell!</p>':'')+'<p><b>'+amount(s.cash)+'</b> recovered'+'</p><p>He grabbed back '+amount(s.snatched)+'</p><p>'+Math.floor(p.d)+' m · '+p.hits+' hits · '+p.bumps+' stumbles</p>'+
-      s.players.map(r=>'<p>Runner '+r.id+(r===p?' (you)':'')+' · '+amount(r.score)+'</p>').join(''),
+      `<div class="tally">
+        <small>${s.players.length>1?'Team recovery':'Cash recovered'}</small>
+        <strong>${amount(s.cash)}</strong>
+        <p>He grabbed back ${amount(s.snatched)}</p>
+      </div>
+      <div class="stats">
+        <span><b>${Math.floor(p.d)} m</b>Distance</span>
+        <span><b>${p.hits}</b>Hits</span>
+        <span><b>${p.bumps}/2</b>Collisions</span>
+      </div>`+
+      (s.players.length>1?s.players.slice().sort((a,b)=>b.score-a.score).map(r=>
+        '<div class="runnerScore"><span>Runner '+r.id+(r===p?' (you)':'')+'</span><b>'+amount(r.score)+'</b></div>').join(''):''),
       [[$('label').textContent==='Team'?'Multiplayer':'Run again',$('label').textContent==='Team'?()=>multiplayer():solo,'primary'],['Main menu',home]])
     if(profile&&$('label').textContent!=='Team'){
       const notice=document.createElement('p')

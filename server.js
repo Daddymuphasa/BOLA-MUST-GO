@@ -12,12 +12,13 @@ import config from './vercel.json' with {type:'json'}
 const app=createServer(async(req,res)=>{
   for(const {key,value} of config.headers[0].headers)res.setHeader(key,value)
   if(req.url==='/api/account')return account(req,res)
-  const file=files.get(req.url.split('?')[0])
+  const path=req.url.split('?')[0]
+  const file=files.get(path)||(/^\/broadcast\/[\w-]{11}\.mp3$/.test(path)?path.slice(1):null)
   if(!file){res.writeHead(404).end();return}
   try{
     const data=await readFile(new URL(file,import.meta.url))
     const ext=file.split('.').pop()
-    res.writeHead(200,{'Content-Type':{js:'text/javascript',html:'text/html',css:'text/css',png:'image/png',woff2:'font/woff2',wav:'audio/wav',mp3:'audio/mpeg'}[ext],
+    res.writeHead(200,{'Content-Type':{json:'application/json',js:'text/javascript',html:'text/html',css:'text/css',png:'image/png',woff2:'font/woff2',wav:'audio/wav',mp3:'audio/mpeg'}[ext],
       'Cache-Control':/png|woff2|min.js/.test(file)?'public,max-age=86400':'no-cache'})
     res.end(data)
   }catch{res.writeHead(500).end()}

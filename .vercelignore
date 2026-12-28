@@ -1,4 +1,6 @@
 motion/
+.studio/
+studio/
 tokens/
 .env*
 .bola.sqlite*

@@ -68,19 +68,20 @@ function item(g,type){
   else if(type==='Brick')part(g,0xc34022,0,0,0,.79,.38,.35).rotation.z=.25
   else part(g,type==='Stone'?0x99949f:type==='Egg'?cream:0x45dafa,0,0,0,.51,type==='Egg'?.7:.46,.5,ball)
 }
-export async function build(canvas){
+export async function build(canvas,output=null){
   const face=await new T.TextureLoader().loadAsync('/turnaround.png')
   face.colorSpace=T.SRGBColorSpace
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
+  const modest=(navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4
+  const renderer=new T.WebGLRenderer({canvas,antialias:!modest,powerPreference:'high-performance'})
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.1,95)
-  scene.background=new T.Color(0xffd49a);scene.fog=new T.Fog(0xffc285,12,56)
+  scene.background=new T.Color(0xffd49a);scene.fog=new T.Fog(0xffbc97,15,51)
   const sky=new T.Mesh(new T.SphereGeometry(77,32,20),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
     vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}`,
     fragmentShader:`varying vec3 dir;void main(){
-      vec3 n=normalize(dir);float r=distance(n,normalize(vec3(-.085,.129,-1.)));
-      vec3 c=mix(vec3(1.,.61,.242),vec3(.99,.225,.065),smoothstep(.0,.32,n.y));
-      c=mix(c,vec3(.14,.27,.54),smoothstep(.25,.78,n.y));
+      vec3 n=normalize(dir);float r=distance(n,normalize(vec3(.305,.117,-1.)));
+      vec3 c=mix(vec3(1.,.62,.35),vec3(.94,.18,.18),smoothstep(.0,.32,n.y));
+      c=mix(c,vec3(.035,.24,.39),smoothstep(.25,.78,n.y));
       c+=vec3(.6,.41,.13)*exp(-r*6.);
       c=mix(c,vec3(1.,1.,.78),1.-smoothstep(.066,.069,r));
       gl_FragColor=vec4(c,1.);
@@ -104,7 +105,7 @@ export async function build(canvas){
   scene.add(badge)
   const warning=new T.Mesh(new T.RingGeometry(.69,.78,32),new T.MeshBasicMaterial({color:0xff5124}))
   warning.rotation.x=-Math.PI/2;scene.add(warning)
-  let pool={},counts={}
+  const pool={},counts={},templates={}
   const bill=printedPanel(.54,.265,true)
   const notes=new T.InstancedMesh(bill.geometry,bill.material,192)
   const chips=new T.InstancedMesh(ball,new T.MeshBasicMaterial(),72)
@@ -230,22 +231,30 @@ export async function build(canvas){
     let k=type+flying,a=pool[k]??=[],i=counts[k]??0
     counts[k]=i+1
     if(!a[i]){
-      const g=node(scene);item(g,type)
+      if(!templates[type]){
+        const model=new T.Group()
+        item(model,type)
+        if(model.children.length>1||type==='Bus')batch(model)
+        templates[type]=model
+      }
+      const g=templates[type].clone();scene.add(g)
       if(!flying&&!['Bus','Fence'].includes(type))g.add(new T.Mesh(ring,glow))
       a[i]=g
     }
     a[i].visible=true;return a[i]
   }
-  let slim=false,quality=1,samples=0,seconds=0,gameFov
+  let slim=false,quality=modest?.8:1,samples=0,seconds=0,gameFov,stable=0
+  const pixelBudget=modest?900000:1600000
   function resize(){
-    camera.aspect=innerWidth/innerHeight;slim=camera.aspect<.9
+    const w=output?.width||innerWidth,h=output?.height||innerHeight
+    camera.aspect=w/h;slim=camera.aspect<.9
     gameFov=slim?Math.min(96,55/camera.aspect):56;camera.fov=gameFov;camera.updateProjectionMatrix()
-    renderer.setPixelRatio(quality*Math.min(devicePixelRatio,1.35,Math.sqrt(1500000/(innerWidth*innerHeight))))
-    renderer.setSize(innerWidth,innerHeight,false)
+    const scale=output?1:quality*Math.min(devicePixelRatio,1.5,Math.sqrt(pixelBudget/(w*h)))
+    renderer.setDrawingBufferSize(w,h,scale)
   }
-  resize();addEventListener('resize',resize)
+  resize();if(!output)addEventListener('resize',resize)
   let bx=0,cx=0,previousTime=0
-  const signs=['YABA MARKET','EKO EXPRESS','SUYA SPOT','LAGOS ISLAND']
+  const signs=['EKO PRESS','LAGOON QUAY','SUYA SPOT','FERRY STOP']
   const boards=signs.map((text,i)=>{
     const surface=document.createElement('canvas')
     surface.width=512;surface.height=112
@@ -255,17 +264,22 @@ export async function build(canvas){
     ctx.font='900 57px sans-serif';ctx.textAlign='center';ctx.fillText(text,256,78,466)
     const map=new T.CanvasTexture(surface);map.colorSpace=T.SRGBColorSpace
     const board=new T.Mesh(new T.PlaneGeometry(3.35,.74),new T.MeshBasicMaterial({map}))
-    board.position.set(i%2?-6:6,3.8,0);board.rotation.y=i%2?.54:-.54;scene.add(board)
+    board.position.set(i%2?5.36:-5.65,i%2?2.53:3.62,0);board.rotation.y=i%2?-.67:.67;scene.add(board)
+    // Sign supports move with the sign, independently of the repeating blocks.
+    if(i%2)part(board,ink,0,-1.32,-.085,.105,2.47,.105)
+    else part(board,ink,0,-.46,-.085,.12,.96,.12)
     return board
   })
   const positions=new Map()
   function roadView(d){
     sack.visible=badge.visible=warning.visible=false
     dust.count=debris.count=0;fleet.forEach(v=>v.visible=false)
-    city.position.z=(d%36+36)%36
+    city(d)
     boards.forEach((b,i)=>b.position.z=((d+18*i)%72+72)%72-63)
-    for(let a of Object.values(pool))for(let g of a)g.visible=false
-    counts={}
+    for(const key in pool){
+      for(let i=0;i<counts[key];i++)pool[key][i].visible=false
+      counts[key]=0
+    }
     cast.forEach(r=>r.g.visible=false)
     camera.up.set(0,1,0)
   }
@@ -286,12 +300,13 @@ export async function build(canvas){
   }
   function draw(s,road,id,t,d,elapsed,selected){
     if(camera.fov!==gameFov){camera.fov=gameFov;camera.updateProjectionMatrix()}
-    if(elapsed>0){
+    if(!output&&elapsed>0){
       samples++;seconds+=elapsed
-      if(seconds>1.5){
+      if(seconds>=.85){
         const rate=samples/seconds,old=quality
-        if(rate<42)quality=Math.max(.55,quality-.15)
-        else if(rate>57)quality=Math.min(1,quality+.05)
+        stable=rate>56?stable+1:0
+        if(rate<46)quality=Math.max(.55,quality-(rate<31?.2:.1))
+        else if(stable>=4){quality=Math.min(1,quality+.05);stable=0}
         if(quality!==old)resize()
         samples=seconds=0
       }
@@ -325,7 +340,7 @@ export async function build(canvas){
     for(let o of road){
       let z=d-o.d
       if(me.fallen&&Math.abs(z)<2&&Math.abs(o.lane-me.x)<.65)continue
-      if(t<-.5||z< -57||z>5||z>0&&o.type!=='Bus'&&o.type!=='Fence'||z>0&&o.type==='Bus'&&Math.abs(o.lane-me.x)<.65)continue
+      if(t<-.5||z< -51||z>5||z>0&&o.type!=='Bus'&&o.type!=='Fence'||z>0&&o.type==='Bus'&&Math.abs(o.lane-me.x)<.65)continue
       const g=fetchItem(o.type),pickup=o.type!=='Bus'&&o.type!=='Fence'
       g.position.set(o.lane*2.5,pickup?1.06+.14*Math.sin(t*5+o.d):0,z)
       if(pickup)g.rotation.y=.55*Math.sin(t*4)
@@ -454,42 +469,117 @@ function bus(g){
     for(let j of [-1,1])part(g,ink,i*.89,.36,j*1.27,.28,.7,.7,cyl).rotation.z=1.57
   }
 }
+// A moving ribbon of quay in front of the far bank. Each district repeats
+// every 108 m, recycling only after the entire block is behind the camera.
 function street(scene){
-  let g=node(scene)
-  part(g,0x535063,0,-.12,-36,8,.22,112)
-  for(let i=0;i<24;i++)for(let side of [-1,1]){
-    let z=-i*4.5+12
-    part(g,cream,1.25*side,.005,z,.092,.01,2.1)
-    part(g,0xb88967,side*6.4,.08,z,4.9,.18,4.51)
-    for(let j=0;j<4;j++)part(g,j%2?ink:gold,side*4,.135,z+j*1.125,.32,.28,1.13)
-    if(i%2)continue
-    let x=side*9.5,h=4+((i%8*37+side*7+9)%11)
-    let paint=[0xffb662,0xed7241,0x53b299,0xffdb94,0x83a6bf][(i%8+5+side)%5]
-    part(g,paint,x,h/2,z,5,h,8.85)
-    part(g,0x8b4637,x,h,z,5.3,.28,9)
-    part(g,0x453440,side*6.96,1.47,z,.16,2.8,6)
-    for(let j=-3;j<=3;j++){
-      part(g,j%2?cream:(i%4?0xf04736:emerald),side*6.24,2.95,z+j,1.9,.24,1).rotation.z=side*.19
-      if(j%2)for(let y=4;y<h-.5;y+=2.5)part(g,0x304550,side*6.97,y,z+j,.11,1.25,1.25)
-    }
-    part(g,0x875332,side*5.7,.67,z,1.2,1,3)
-    for(let k=0;k<8;k++)part(g,k%2?0xf94718:0x9ec639,side*(5.4+k%2*.5),1.25,z-1.1+k*.32,.5,.5,.5,ball)
-    if(i%4){
-      part(g,0x5c392a,side*5,3.4,z+3,.27,6.8,.27,cyl)
-      for(let l=0;l<8;l++){
-        let a=l*.785
-        let leaf=part(g,l%2?0x117147:0x409b3a,side*5+Math.sin(a),6.6,z+3+Math.cos(a),.92,.34,3,ball)
-        leaf.rotation.order='YXZ';leaf.rotation.y=a;leaf.rotation.x=.39
-      }
-    }else{
-      part(g,ink,side*4.7,3.65,z+3,.14,7.3,.14)
-      part(g,ink,side*4.7,7,z+3,1.4,.14,.15)
-      for(let dx of [-.5,.5])part(g,ink,side*4.7+dx,7,z,.033,.033,18.1)
-      if(side>0)bus(node(g,5.5,.15,z-3))
-    }
+  const bank=node(scene)
+  part(bank,0x514b5b,0,-.14,-20,8,.26,112)
+  part(bank,0x158f99,34,-.73,-20,60,.08,128)
+  for(let side of [-1,1]){
+    part(bank,0xf9c76a,3.71*side,.002,-20,.095,.006,112)
+    part(bank,0xd69a68,5.3*side,.07,-20,2.62,.14,112)
   }
-  batch(g)
-  return g
+  for(let i=0;i<32;i++){
+    const h=3+(i*17%13),z=34-i*3.2
+    part(bank,i%2?0x386877:0x28556a,26+i%4*2,h/2-1,z,4,h,3.4)
+    if(i%3===0)part(bank,0x38546a,26+i%4*2,h,z,1.7,2,1.9)
+  }
+  batch(bank)
+  const blocks=[]
+  const coral=0xe54b35,blue=0x176779,black=0x192c36
+  for(let district=0;district<3;district++){
+    const g=node(scene)
+    blocks.push(g)
+    for(let i=0;i<8;i++){
+      const z=15.75-i*4.5
+      for(const side of [-1,1]){
+        part(g,0xffeace,1.25*side,.006,z,.084,.009,2)
+        for(let j=0;j<4;j++)part(g,j%2?black:cream,side*4,.11,z+j*1.125-1.6875,.24,.23,1.125)
+      }
+      // Guard rail and sunlit ripples
+      part(g,black,5.08,.64,z,.11,1.07,.11)
+      part(g,blue,5.08,.72,z,.08,.09,4.5)
+      part(g,cream,5.08,1.13,z,.15,.13,4.5)
+      for(let j=0;j<7;j++){
+        const seed=i*53+j*17+district
+        part(g,j%3?0x62cdc5:0xffd999,7+seed%18,-.675,z+(seed%13)*.29,1+seed%4,.01,.14)
+      }
+      if(i%2===0){
+        const lamp=part(g,black,4.68,2.75,z,.095,5.5,.105)
+        lamp.rotation.z=-.035
+        part(g,black,4.17,5.66,z,1.36,.095,.1).rotation.z=-.27
+        part(g,0xffdc71,3.52,5.81,z,.74,.14,.35)
+      }
+    }
+    for(let k=0;k<4;k++){
+      const z=13.5-k*9,idx=district*4+k
+      const paint=[0xe37657,0x51b4aa,0xffc345,0xffe0a2,0x6282b2,0xec9976][idx%6]
+      const h=5.9+2.45*((idx*7)%3)
+      const trim=[coral,blue,0x01815d,0xd78227][idx%4]
+      part(g,paint,-9,h/2,z,5,h,8.93)
+      part(g,cream,-9,h,z,5.5,.25,9)
+      part(g,black,-6.5,1.52,z,.11,2.8,7.8)
+      for(let row=0;row<Math.round((h-3.8)/2.45);row++){
+        const y=4.35+row*2.45
+        part(g,cream,-6.08,y-.9,z,1,.18,8.6)
+        part(g,trim,-5.64,y-.48,z,.12,.72,8.5)
+        for(let j=-3;j<=3;j+=2){
+          part(g,black,-6.46,y,z+j,.14,1.56,1.14)
+          part(g,0x6eacb9,-6.37,y+.24,z+j,.04,.83,.85)
+          part(g,cream,-5.64,y-.46,z+j,.15,.85,.12)
+        }
+      }
+      for(let j=-4;j<=4;j++){
+        const color=j%2?cream:trim
+        part(g,color,-5.66,3.03,z+j,1.94,.12,.99).rotation.z=-.27
+        part(g,color,-4.75,2.66,z+j,.09,.34,.99)
+      }
+      // Painted kiosks, crates and stacked produce
+      part(g,trim,-5.68,.62,z,1.03,.99,5.8)
+      part(g,cream,-5.68,1.14,z,1.21,.13,6)
+      for(let j=0;j<6;j++){
+        part(g,[0x90ae36,0xe44219,0xfdb324][(j+idx)%3],-5.53,1.35,z-2.43+j*.94,.83,.41,.86)
+      }
+      if(k%2===0){
+        part(g,0x653c36,-4.72,3,z+3.88,.21,6,.22).rotation.z=-.05
+        for(let j=0;j<7;j++){
+          const angle=j*.898
+          const leaf=part(g,j%2?0x126354:0x398842,-4.56+Math.sin(angle),5.76,z+3.88+Math.cos(angle),.65,.12,2.64)
+          leaf.rotation.order='YXZ';leaf.rotation.y=angle;leaf.rotation.x=.44
+        }
+      }
+    }
+    if(district===1){
+      // Cable-stayed span. All uprights sit outside playable lanes.
+      for(let side of [-1,1]){
+        part(g,cream,side*4.38,7,0,.46,14,.64)
+        for(let n=1;n<6;n++)for(let dir of [-1,1]){
+          const dz=dir*n*3,y=8+n
+          part(g,cream,side*4.38,y/2,dz/2,.07,Math.hypot(dz,y),.07).rotation.x=-Math.atan2(dz,y)
+        }
+      }
+      part(g,cream,0,10.5,0,9,.66,.6)
+    }else{
+      // A moored sailing canoe with a two-colour sail
+      const x=10+district*1.7
+      part(g,coral,x,-.43,0,1.6,.6,6)
+      part(g,gold,x,-.13,0,1.65,.14,6.05)
+      part(g,black,x,2.52,0,.075,5.3,.075)
+      for(let j=0;j<10;j++){
+        const width=2.5-j*.238
+        part(g,j<3?coral:cream,x,.64+j*.44,width/2,.065,.45,width)
+      }
+      for(let j=0;j<12;j++){
+        const x=j*.78-4.29,y=5.2+.04*x*x
+        part(g,black,x,y,-6,.82,.04,.05).rotation.z=.08*x
+        part(g,[gold,coral,emerald,cream][j%4],x,y-.29,-6,.52,.55,.04).rotation.z=.08*x
+      }
+    }
+    batch(g)
+  }
+  return distance=>{
+    blocks.forEach((block,i)=>block.position.z=((distance+78-i*36)%108+108)%108-78)
+  }
 }
 
 // Chamfer the corners and taper the upper panels without extra materials.
