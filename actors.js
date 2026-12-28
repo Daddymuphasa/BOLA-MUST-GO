@@ -401,38 +401,52 @@ export function actor(scene,id,texture){
   return {g,
     setInk:r.setInk,
     dance(beat){
-      // Alternating heel taps, shoulder rolls, then a raised-hand flourish.
-      const a=beat*Math.PI,sway=sin(a),pulse=cos(2*a),roll=sin(a*.5)
-      const flourish=(.5-.5*cos(a*.25))**2
-      const height=.825-.066*pulse+.035*sin(a*4)
+      // Low shuffle, quarter-turn dip with elbows up, then open both arms.
+      const b=beat%16,a=b*Math.PI,sway=sin(a),pulse=cos(2*a)
+      const ease=(from,to)=>T.MathUtils.smoothstep(b,from,to)
+      const dip=ease(3.5,5)-ease(6,8.5)
+      const turn=ease(3,5)-ease(8,10)
+      const raised=ease(3.4,4.8)-ease(14.8,16)
+      const spread=ease(8.6,10)-ease(14.5,15.9)
+      const nod=sin(2*a-.52),rock=sin(a*.5)
+      const height=.872-.043*pulse-.085*dip+.011*sin(4*a)
       clock.value=a*2
       g.position.set(0,0,0)
       shadow.scale.set(.73,.34,1);shadow.position.z=0
-      pelvis.position.set(.13*sway,height,0)
-      pelvis.rotation.set(0,.14*roll,.07*sway)
-      torso.rotation.set(-.1+.1*pulse,-.38*sway+.45*roll,-.19*sway+.07*cos(a*2))
-      head.rotation.set(.07+.14*sin(2*a-.6),.25*sway-.35*roll,.11*sway)
-      cap.rotation.z=.05+.09*sin(a+.45)
-      mouth.scale.setScalar(.12+.42*flourish)
+      pelvis.position.set(.093*sway+.048*rock,height,.11*dip)
+      pelvis.rotation.set(0,-.18*turn+.075*rock,.041*sway)
+      torso.rotation.set(-.23+.18*raised-.52*dip-.052*pulse,
+        -.62*turn+.16*rock-.16*sway,-.085*sway-.105*spread*rock,'YXZ')
+      head.rotation.set(-.17+.24*raised+.11*nod+.16*dip,
+        -.19*turn+.24*spread*rock+.075*sway,.064*sin(a-.55))
+      cap.rotation.z=.05+.055*sin(a+.45)
+      mouth.scale.setScalar(.08+.18*spread)
       sack.rotation.set(.14+.24*sin(a*2-.55),-.18,.2*cos(a))
       sack.position.y=.29+.06*sin(a*2-.5)
       for(const {hip,knee,ankle,arm,elbow,side} of limbs){
         const lift=Math.max(0,-side*sway)**2
-        const z=.065-.35*lift,down=height-.11-.17*lift
+        const z=.035-.18*lift-.11*dip,down=height-.11-.078*lift
         const lateral=side*.09-pelvis.position.x
         const bend=Math.acos(Math.min(1,(down*down+z*z+lateral*lateral-.45**2-.435**2)/(2*.45*.435)))
         const pitch=Math.atan2(-z,down)+Math.atan2(.435*sin(bend),.45+.435*cos(bend))
         hip.rotation.set(pitch,side*.18,Math.atan2(lateral,down)-pelvis.rotation.z,'ZXY')
         knee.rotation.x=-bend
         ankle.rotation.set(bend-pitch+.25*lift,0,-hip.rotation.z)
-        arm.rotation.set(side>0?.36+.16*pulse:.32+.42*cos(a),side*.16,
-          side>0?.73+.13*roll:-1.05-.33*sway-1.08*flourish)
-        elbow.rotation.x=side>0?1.83:1.04+.48*sin(2*a)-.38*flourish
+        const pump=side*sin(a+.65)
+        const reach=.26+1.04*raised+.32*spread+.13*pump
+        arm.rotation.set(.19+.26*pump+.38*dip+.19*raised,
+          side*(.38-.24*raised),side*reach,'ZXY')
+        elbow.rotation.set(.95+.22*pump+.29*raised-1.05*spread,
+          0,side*(.4*raised-.26*spread+.12*nod))
       }
     },
     hand(out){return limbs[0].elbow.localToWorld(out.set(0,-.34,0))},
     bag(out){return sack.localToWorld(out.set(0,.37,0))},
     pose(x,z,t,jump=0,stun=0,throwing=0,lean=0,recoil=0,look=0,spit=false,greed=0,yell=0,fall=0,sprint=0){
+    if(boss&&torso.rotation.order!=='XYZ'){
+      torso.rotation.order='XYZ'
+      for(const {arm,elbow} of limbs){arm.rotation.order='XYZ';elbow.rotation.z=0}
+    }
     g.position.set(x,0,z)
     const phase=t*(boss?12.4:13.12+id*.135)+id*1.94
     clock.value=phase

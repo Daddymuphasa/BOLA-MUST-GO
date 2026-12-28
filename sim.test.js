@@ -27,7 +27,7 @@ test('city seeds keep legacy Lagos runs and reproduce five distinct, traversable
   }
   assert.equal(layouts.size,5)
 })
-test('recorded challenges have timed captions and a single queued comeback',()=>{
+test('recorded challenges have timed captions and an immediate comeback without restarting the quote',()=>{
   for(const [index,q] of taunts.entries()){
     assert.ok(statSync(new URL(q.file,import.meta.url)).size>0)
     const talk={index,start:0,end:q.seconds}
@@ -35,10 +35,18 @@ test('recorded challenges have timed captions and a single queued comeback',()=>
     const early=1+boostSeconds
     for(const [at,line] of q.captions){
       assert.ok(at<q.seconds)
-      assert.deepEqual(dialogue(talk,early,at),{file:q.file,offset:at,line})
+      assert.deepEqual(dialogue(talk,0,at),{file:q.file,offset:at,line})
     }
     assert.equal(dialogue(talk,0,talk.end).line,'')
-    assert.equal(dialogue(talk,early,talk.end).line,q.reply)
+    assert.ok(statSync(new URL(q.replyFile,import.meta.url)).size>0)
+    if(q.alternate){
+      const alt={...talk,alternate:true}
+      assert.ok(statSync(new URL(q.alternate.replyFile,import.meta.url)).size>0)
+      assert.equal(dialogue(alt,early,1).file,q.alternate.replyFile)
+      assert.equal(dialogue(alt,early,1+q.alternate.replySeconds+.01).line,'')
+    }
+    assert.deepEqual(dialogue(talk,early,1),{file:q.replyFile,offset:0,line:q.reply})
+    assert.deepEqual(dialogue(talk,early,1+q.replySeconds+.01),{line:''})
     const late=talk.end+1
     assert.equal(dialogue(talk,late+boostSeconds,late+.1).line,q.reply)
     assert.equal(dialogue(talk,early,early).line,'')

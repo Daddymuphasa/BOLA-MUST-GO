@@ -109,7 +109,7 @@ export function soundBank(ctx){
   fetch('/reaction.wav').then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
     .then(clip=>bank.voice=clip).catch(e=>console.warn('Reaction could not load',e))
   const clips=new Map()
-  for(const file of new Set(taunts.flatMap(q=>[q.file,q.replyFile]))){
+  for(const file of new Set(taunts.flatMap(q=>[q.file,q.replyFile,q.alternate?.replyFile]))){
     if(file)fetch('/'+file).then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
       .then(clip=>clips.set(file,clip)).catch(e=>console.warn('Could not load',file,e))
   }

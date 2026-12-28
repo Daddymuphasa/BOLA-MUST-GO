@@ -1,4 +1,5 @@
 import {normalizeFeed,rotation} from './bulletins.js'
+import {soundtrack} from './soundtrack.js'
 const fm=document.createElement('aside')
 fm.id='fm'
 fm.innerHTML=`
@@ -170,6 +171,7 @@ const tracks=[{id:0,name:'Lagos Rush • Afrobeats',url:'/lagos.mp3'}]
 let ducked=false
 let muted=false,nextAt=30,volume=.55
 function mix(){
+  soundtrack.radio(!player.paused||!voice.paused)
   voice.muted=muted
   voice.volume=volume*(ducked?.18:1)
   player.muted=muted

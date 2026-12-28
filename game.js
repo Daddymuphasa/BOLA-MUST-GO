@@ -1,4 +1,5 @@
-import {dialogue} from './taunts.js'
+import {soundtrack} from './soundtrack.js'
+import {dialogue,boostSeconds} from './taunts.js'
 import {api} from './client.js'
 import {swipeControls} from './gestures.js'
 import {motion} from './room-motion.js'
@@ -21,15 +22,11 @@ const amount=n=>'₦'+(n*1000).toLocaleString('en-US')
 let best=Number(localStorage.bolaBest)||0
 let selected=Number(localStorage.bolaRunner)||0,viewing=false,castId=0,angle=0
 let bank,demoHit,demoIndex=0,serial=0,endDelay=0,lastGrab=0
-let finale,trackBuffer
-function loadDance(){
-  if(audio&&!muted)trackBuffer??=fetch('/lagos.mp3').then(r=>r.arrayBuffer()).then(b=>audio.decodeAudioData(b))
-    .catch(()=>{trackBuffer=null})
-}
+let finale
 function endFinale(){
   if(!finale)return
   cancelAnimationFrame(raf)
-  finale.source?.stop()
+  soundtrack.phase('menu')
   finale.resume()
   finale=null
   panel.classList.remove('finish')
@@ -44,36 +41,28 @@ function startFinale(){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const stage=finale={start:performance.now(),resume:radio.pauseForIntro()}
   const button=$('finishAudio')
-  async function music(){
-    stage.source?.stop();stage.source=null
+  soundtrack.phase('finish')
+  function music(){
     button.textContent=muted?'Sound off':'Sound on'
     button.setAttribute('aria-pressed',String(!muted))
-    if(muted||!audio)return
-    loadDance()
-    const buffer=await trackBuffer
-    if(!buffer||muted||stage!==finale||stage.source)return
-    const source=stage.source=audio.createBufferSource(),gain=audio.createGain()
-    source.buffer=buffer;source.loop=true
-    gain.gain.value=.42
-    source.connect(gain).connect(audio.destination)
-    stage.clock=audio.currentTime
-    source.start()
   }
   button.onclick=()=>{$('audio').click();music()}
   music()
   function display(now){
     if(stage!==finale)return
-    const seconds=stage.source?audio.currentTime-stage.clock:(now-stage.start)/1000
-    draw.finale(reduced.matches?.37:seconds*108/60,s.d,stacked.matches)
+    const beat=muted||!soundtrack.beat?(now-stage.start)/500:soundtrack.beat
+    draw.finale(reduced.matches ? .37 : beat,s.d,stacked.matches)
     if(!reduced.matches)raf=requestAnimationFrame(display)
   }
   display(performance.now())
 }
+for(const event of ['pointerdown','keydown'])document.addEventListener(event,enableAudio,{once:true,capture:true})
 const items=Object.keys(power)
 function enableAudio(){
   if(muted||!window.AudioContext)return
   audio??=new AudioContext()
   if(audio.state==='suspended')audio.resume()
+  soundtrack.unlock(audio)
   bank??=soundBank(audio)
 }
 $('best').textContent=amount(best)
@@ -117,7 +106,7 @@ function beep(hz,end,len=.11){
   o.connect(v).connect(audio.destination);o.start();o.stop(t+len)
 }
 $('audio').onclick=()=>{
-  muted=!muted;$('audio').setAttribute('aria-pressed',String(!muted));radio.mute(muted);if(muted)bank?.stop()
+  muted=!muted;$('audio').setAttribute('aria-pressed',String(!muted));radio.mute(muted);soundtrack.mute(muted);if(muted)bank?.stop()
   $('audio').querySelector('use').setAttribute('href',muted?'#silent':'#sound');beep(330,690)
 }
 function modal(title,html,buttons){
@@ -130,6 +119,7 @@ function modal(title,html,buttons){
   if(!panel.open)panel.showModal()
 }
 function home(){
+  soundtrack.phase('menu')
   endFinale()
   attempt++
   bank?.stop();$('burst').hidden=true
@@ -173,6 +163,7 @@ function playIntro(){
   introPlayed=true
   enableAudio()
   const restoreRadio=radio.pauseForIntro()
+  soundtrack.phase('intro')
   opening.showModal()
   return new Promise(resolve=>{
     let frame,previous=-1,handedOff=false
@@ -186,6 +177,7 @@ function playIntro(){
       introAudio.pause()
       if(playing&&introAudio.ended&&s.t<0)s.t=0
       opening.close()
+      soundtrack.phase(playing?'chase':'menu')
       opening.classList.remove('countdown')
       restoreRadio()
       resolve()
@@ -334,7 +326,7 @@ function connect(code){
   }
 }
 function begin(state){
-  loadDance()
+  if(!opening.open)soundtrack.phase('chase')
   const index=cityOf(state.seed),city=cities[index]
   $('call').dataset.city=city.name+' · '+cityGoal(index)+' m ★'
   recording=null;frames=0
@@ -359,11 +351,11 @@ function stop(){
   if(!playing||panel.open||s.end)return
   gestures.cancel()
   paused=!ws
-  if(paused){bank?.stopTalk();radio.duck(false)}
+  if(paused){soundtrack.phase('paused');bank?.stopTalk();radio.duck(false)}
   const index=cityOf(s.seed)
   modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'<p>'+cities[index].name+' · '+cities[index].route+'<br>'+Math.floor(s.players[0].d)+' / '+cityGoal(index)+' m ★</p>',[['Continue',resume,'primary'],['Quit to menu',home]])
 }
-function resume(){panel.close();paused=false;last=performance.now()}
+function resume(){soundtrack.phase('chase');panel.close();paused=false;last=performance.now()}
 $('pause').onclick=stop
 panel.oncancel=e=>{e.preventDefault();playing?resume():home()}
 document.onvisibilitychange=()=>{if(document.hidden&&!ws)stop()}
@@ -375,19 +367,22 @@ function renderTaunt(p){
   const speech=talk&&!s.end&&!p.fallen?dialogue(talk,p.doubleUntil,s.t):null
   const audible=!!(speech?.file&&!muted&&bank?.talk(speech.file,speech.offset))
   if(!audible)bank?.stopTalk()
+  soundtrack.duck(audible)
   radio.duck(audible)
   card.hidden=!!(s.end||p.fallen||!talk||!(speaking||replying||boosted))
-  if(card.hidden)return
+  if(card.hidden){card.classList.remove('boosted');return}
   const time=end=>Math.ceil(end-s.t)+'s'
   const line=speech.line
   if($('talkLine').textContent!==line)$('talkLine').textContent=line
-  const label=boosted?'2× CASH · '+time(p.doubleUntil):replying?'Two hits!':'Rage bait · Hit '+p.talkHits+'/2 · '+time(talk.end)
+  const label=boosted?'2× CASH MULTIPLIER · '+time(p.doubleUntil):replying?'Two hits!':'Rage bait · Hit '+p.talkHits+'/2 · '+time(talk.end)
   if($('talkLabel').textContent!==label)$('talkLabel').textContent=label
+  if(boosted&&!card.classList.contains('boosted'))beep(680,1360,.15)
   card.classList.toggle('boosted',boosted)
+  if(boosted)$('bonusTime').value=(p.doubleUntil-s.t)/boostSeconds
   button.hidden=!replying
   $('swipeReply').hidden=!replying
-  if(replying)$('swipeReply').textContent='Swipe here to talk back · '+time(p.replyUntil)
-  const action='[R] Talk back · '+time(p.replyUntil)
+  if(replying)$('swipeReply').textContent='Swipe here to counter · '+time(p.replyUntil)
+  const action='[R] Counter · '+time(p.replyUntil)
   if(replying&&button.textContent!==action)button.textContent=action
 }
 function input(key){
@@ -490,7 +485,7 @@ function loop(now){
   for(const hit of s.drops){
     if(hit.seq>serial){
       serial=hit.seq
-      if(!muted)bank?.hit(hit.type)
+      if(!muted){soundtrack.hit();bank?.hit(hit.type)}
       $('toast').textContent=''
     }
     if(hit.caught&&hit.seq>lastGrab){
