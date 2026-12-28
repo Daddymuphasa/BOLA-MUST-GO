@@ -1,0 +1,151 @@
+import {randomUUID,randomInt} from 'node:crypto'
+import {session,challenge,login,logout,isTrustedOrigin,check,hash,audit} from '../auth.js'
+import {sql} from '../store.js'
+import {replay} from '../replay.js'
+
+async function read(req){
+  check(req.method==='POST',405)
+  check(isTrustedOrigin(req.headers.origin)&&req.headers['content-type']==='application/json',403)
+  const chunks=[]
+  let size=0
+  for await(const b of req){
+    size+=b.length
+    check(size<=400000,413)
+    chunks.push(b)
+  }
+  let body
+  try{body=JSON.parse(Buffer.concat(chunks).toString())}catch{}
+  check(typeof body?.op==='string'&&(body.op==='finish'||size<=10000))
+  return body
+}
+
+async function limit(req,type,max){
+  const ip=(process.env.VERCEL?req.headers['x-vercel-forwarded-for']:null)||req.socket.remoteAddress
+  const now=Date.now(),bucket=hash(ip+':'+type+':'+Math.floor(now/60000))
+  const [row]=await sql('INSERT INTO limits(bucket,uses,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET uses=limits.uses+1 RETURNING uses',bucket,now+120000)
+  check(row.uses<=max,429)
+  if(randomInt(100)===0){
+    for(const table of ['limits','sessions','challenges'])await sql('DELETE FROM '+table+' WHERE expires<?',now)
+    await sql('DELETE FROM runs WHERE finished IS NULL AND started<?',now-7200000)
+  }
+}
+async function handle(req,res){
+  const body=await read(req),op=body.op
+  if(op==='ranking'){
+    check(['solo','team','squads'].includes(body.mode))
+    await limit(req,'ranking',120)
+    const viewer=await session(req)
+    if(body.mode==='squads'){
+      const top=await sql(`WITH matches AS (
+        SELECT e.match_id,string_agg(r.player,',' ORDER BY r.player) AS roster,
+          count(*) AS members,sum(r.cash) AS cash,sum(r.hits) AS hits,max(r.finished) AS finished,
+          max(CASE WHEN r.player=? THEN 1 ELSE 0 END) AS mine
+        FROM team_entries e JOIN runs r ON r.id=e.run_id
+        WHERE r.mode='team' AND r.finished IS NOT NULL
+        GROUP BY e.match_id,e.expected
+        HAVING count(*)=e.expected AND count(DISTINCT r.player)=e.expected
+      ), attempts AS (
+        SELECT *,row_number() OVER (PARTITION BY roster ORDER BY cash DESC,finished,match_id) AS attempt FROM matches
+      ), ranked AS (
+        SELECT *,rank() OVER (ORDER BY cash DESC) AS position,
+          row_number() OVER (ORDER BY cash DESC,finished,match_id) AS place FROM attempts WHERE attempt=1
+      ) SELECT roster,members,hits,cash,mine,position FROM ranked
+        WHERE place<=100 OR mine=1 ORDER BY place LIMIT 101`,viewer?.id||'')
+      return {rows:top.map(r=>({name:'Team '+hash('team:'+r.roster).slice(0,8).toUpperCase(),
+        members:Number(r.members),mine:Number(r.mine)===1,rank:Number(r.position),cash:Number(r.cash),hits:Number(r.hits)}))}
+    }
+    const top=await sql(`WITH personal AS (
+      SELECT player,cash,hits,distance,finished,
+        row_number() OVER (PARTITION BY player ORDER BY cash DESC,finished,id) AS attempt
+      FROM runs WHERE finished IS NOT NULL AND mode=?
+    ), ranked AS (
+      SELECT *,rank() OVER (ORDER BY cash DESC) AS position,
+        row_number() OVER (ORDER BY cash DESC,finished,player) AS place
+      FROM personal WHERE attempt=1
+    ) SELECT player,cash,hits,distance,position,place FROM ranked
+      WHERE place<=100 OR player=? ORDER BY place`,body.mode,viewer?.id||'')
+    return {rows:top.map(r=>({name:'Runner '+hash('runner:'+r.player).slice(0,8).toUpperCase(),
+      mine:r.player===viewer?.id,rank:Number(r.position),cash:Number(r.cash),hits:r.hits,distance:r.distance}))}
+  }
+  if(op==='me')return {user:await session(req),google:process.env.GOOGLE_CLIENT_ID||null}
+  if(op==='logout'){await logout(req,res);return {ok:true}}
+  if(op==='challenge'||op==='login'){
+    await limit(req,op,20)
+    return op==='challenge'?challenge(req,res,body):login(req,res,body)
+  }
+  const user=await session(req)
+  check(user,401)
+  if(['walletChallenge','register','removeWallet','wallets'].includes(op)){
+    await limit(req,user.id+':wallet',30)
+    if(op==='walletChallenge')return challenge(req,res,body,user)
+    if(op==='register')return login(req,res,body,user)
+    if(op==='removeWallet'){
+      check(['bsc','solana'].includes(body.network))
+      await sql('DELETE FROM reward_wallets WHERE player=? AND network=?',user.id,body.network)
+      audit('wallet.removed',user.id)
+    }
+    return {wallets:await sql('SELECT network,address,verified FROM reward_wallets WHERE player=? ORDER BY network',user.id)}
+  }
+  if(op==='history'||op==='admin')await limit(req,user.id+':reads',90)
+  const now=Date.now()
+  if(op==='start'){
+    await limit(req,'start',30)
+    const id=randomUUID(),seed=randomInt(100000000)
+    await sql("INSERT INTO runs(id,player,mode,seed,started) VALUES(?,?,'solo',?,?)",id,user.id,seed,now)
+    return {id,seed}
+  }
+  if(op==='finish'){
+    await limit(req,'finish',30)
+    check(typeof body.id==='string'&&body.id.length===36)
+    const [run]=await sql("SELECT seed,started FROM runs WHERE id=? AND player=? AND finished IS NULL AND mode='solo'",body.id,user.id)
+    check(run&&now-run.started<7200000,409)
+    const result=replay(run.seed,body.frames,body.inputs,now-run.started)
+    check(result,422)
+    const [saved]=await sql('UPDATE runs SET cash=?,distance=?,hits=?,bumps=?,seconds=?,finished=? WHERE id=? AND player=? AND finished IS NULL RETURNING cash',...result,now,body.id,user.id)
+    check(saved,409)
+    return saved
+  }
+  const fields='mode,cash,distance,hits,bumps,seconds,finished'
+  if(op==='history')return {runs:await sql('SELECT '+fields+' FROM runs WHERE player=? AND finished IS NOT NULL ORDER BY finished DESC LIMIT 25',user.id)}
+  if(op==='admin')audit(user.admin?'admin.read':'admin.denied',user.id)
+  check(op==='admin'&&user.admin,403)
+  if(body.view==='airdrop'){
+    const rows=await sql(`SELECT w.player,w.network,w.address,w.verified,
+      max(CASE WHEN r.mode='solo' THEN r.cash END) AS solo_best,
+      max(CASE WHEN r.mode='team' THEN r.cash END) AS multiplayer_best
+      FROM reward_wallets w LEFT JOIN runs r ON r.player=w.player AND r.finished IS NOT NULL
+      GROUP BY w.player,w.network,w.address,w.verified ORDER BY w.player,w.network LIMIT 10001`)
+    check(rows.length<=10000,413)
+    return {generated:new Date().toISOString(),unit:'game naira',rows}
+  }
+  check(Number.isInteger(body.page)&&body.page>=0&&body.page<1000000)
+  const [stats]=await sql('SELECT (SELECT count(*) FROM players) AS players,count(*) AS games,coalesce(max(cash),0) AS best,coalesce(sum(cash),0) AS total_cash FROM runs WHERE finished IS NOT NULL')
+  if(body.view==='players'){
+    const search=body.search??''
+    check(typeof search==='string'&&search.length<=254)
+    const pattern='%'+search.trim().toLowerCase().replace(/[!%_]/g,'!$&')+'%'
+    const rows=await sql("SELECT * FROM player_summary WHERE lower(label) LIKE ? ESCAPE '!' OR id=? ORDER BY best DESC,id LIMIT 26 OFFSET ?",pattern,search.trim(),body.page*25)
+    return {stats,rows}
+  }
+  const player=body.player||''
+  check(typeof player==='string'&&player.length<=36)
+  const rows=await sql('SELECT p.label,p.provider,'+fields+' FROM runs r JOIN players p ON p.id=r.player WHERE finished IS NOT NULL'+(player?' AND p.id=?':'')+' ORDER BY finished DESC,r.id LIMIT 26 OFFSET ?',...player?[player]:[],body.page*25)
+  const [summary]=player?await sql('SELECT * FROM player_summary WHERE id=?',player):[]
+  return {stats,rows,summary}
+}
+export default async function account(req,res){
+  res.setHeader('Cache-Control','private, no-store')
+  res.setHeader('Content-Type','application/json')
+  res.setHeader('X-Content-Type-Options','nosniff')
+  try{res.end(JSON.stringify(await handle(req,res)))}
+  catch(e){
+    res.statusCode=[400,401,403,405,409,413,422,429].includes(e.status)?e.status:503
+    if(res.statusCode===503){
+      const reason=/tenant|user not found/i.test(e.message)?'pooler routing':
+        /authenticat|password/i.test(e.message)?'database authentication':
+        /timeout/i.test(e.message)?'timeout':'dependency'
+      console.error('Account service unavailable',e.code||e.name,reason)
+    }
+    res.end(JSON.stringify({error:res.statusCode}))
+  }
+}

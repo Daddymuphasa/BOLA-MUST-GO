@@ -10,13 +10,14 @@
 <symbol id="cup" viewBox="0 0 24 24"><path d="M5 2h14v2h5q0 9-7 9-1 2-4 3v3h5v3H6v-3h5v-3q-3-1-4-3-7 0-7-9h5zm0 4H2q.5 4 4 5zm14 0-1 5q3.5-1 4-5z" fill-rule="evenodd"/></symbol>
 </defs></svg>
 <main id="home">
-<header><div class="city"><i></i>LAGOS, NIGERIA</div><button id="crew">Cast</button><button id="audio" aria-label="Toggle sound"><svg><use href="#sound"/></svg></button><button id="help" aria-label="How to play">?</button></header>
+<header><div class="city"><i></i>LAGOS, NIGERIA</div><a id="account" href="/account.html">Sign in</a><button id="crew">Cast</button><button id="audio" aria-label="Toggle sound"><svg><use href="#sound"/></svg></button><button id="help" aria-label="How to play">?</button></header>
 <section class="hero">
 <h1><span>BOLA</span><span>MUST GO!</span></h1>
 <p>Chase the thief. Get our money back!</p>
 <div class="actions">
 <button class="primary" id="solo"><svg><use href="#play"/></svg>Play Solo</button>
 <button class="green" id="multi"><svg><use href="#people"/></svg>Multiplayer</button>
+<a href="/ranks.html" class="boardLink"><svg><use href="#cup"/></svg>Leaderboard</a>
 </div></section>
 <footer><svg><use href="#cup"/></svg>Personal best <strong id="best">₦0</strong></footer>
 </main>
@@ -38,6 +39,7 @@
 </div>
 <div class="bar"><div><small id="label">Recovered</small><b id="money"></b><progress id="cash"></progress></div><div><small id="upgradeLabel">Upgrade</small><b id="dist"></b><progress id="track"></progress></div><button id="pause" aria-label="Pause">Ⅱ</button></div>
 <div id="call"></div><div id="toast"></div><div id="pace"></div>
+<div id="standings" hidden></div>
 <div id="swipeGuide"><span>↔ Move</span><span id="swipeUp">↑ Jump</span><strong id="swipeDown">↓ Spit</strong></div>
 <div class="controls"><button id="left" aria-label="Left">◀</button><button id="right" aria-label="Right">▶</button><button id="jump">Jump</button><button id="throw" class="primary">Spit</button></div>
 <div id="hint">← → MOVE　 ↑ JUMP　 SPACE THROW</div></section>

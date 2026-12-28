@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
-const address='ws://127.0.0.1:'+(process.env.PORT||4173)
-const host=new WebSocket(address),guest=new WebSocket(address)
+const address=process.env.ROOM_URL||'ws://127.0.0.1:'+(process.env.PORT||4173)+'/api/ws'
+const options={origin:new URL(address.replace(/^ws/,'http')).origin}
+const host=new WebSocket(address,options)
+let guest
 const send=(c,kind,fields={})=>c.send(JSON.stringify({kind,...fields}))
 function until(c,check){
   return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>reject(new Error('Room timed out')),10000)
+    const timer=setTimeout(()=>reject(new Error('Room timed out waiting for '+check)),15000)
     const read=data=>{
       const m=JSON.parse(data)
       if(check(m)){clearTimeout(timer);c.off('message',read);resolve(m)}
@@ -14,9 +16,12 @@ function until(c,check){
   })
 }
 try{
-  await Promise.all([host,guest].map(c=>new Promise(resolve=>c.once('open',resolve))))
+  await new Promise(resolve=>host.once('open',resolve))
   send(host,'create')
   const {code}=await until(host,m=>m.kind==='lobby')
+  guest=new WebSocket(address,options)
+  await new Promise(resolve=>guest.once('open',resolve))
+  guest.on('message',data=>{if(JSON.parse(data).kind==='error')console.error('Room join rejected')})
   send(guest,'join',{code})
   const lobby=await until(host,m=>m.ids?.length===2)
   assert.equal(lobby.host,true)
@@ -45,4 +50,4 @@ try{
   assert.deepEqual(attacks[0].s.rice,attacks[1].s.rice)
   assert.equal(attacks[0].s.speed,attacks[1].s.speed)
   console.log('Both players saw the same speed, rice attack, hits, off-lane grab and team total.')
-}finally{guest.close();host.close()}
+}finally{guest?.close();host.close()}

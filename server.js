@@ -1,22 +1,17 @@
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {WebSocketServer} from 'ws'
-import {randomInt} from 'node:crypto'
+import {randomInt,randomUUID} from 'node:crypto'
+import account from './api/account.js'
+import {isTrustedOrigin,sessionHash,hash} from './auth.js'
+import {sql} from './store.js'
+import {result,actions} from './replay.js'
 import {create,track,tick,act} from './sim.js'
-import {taunts} from './taunts.js'
-
-const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.png','turnaround.png','actors.js','reaction.wav','effects.js','radio.js','lagos.mp3'].map(f=>['/'+f,f]))
-files.set('/','index.html')
-files.set('/intro.mp3','intro.mp3')
-files.set('/taunts.js','taunts.js')
-files.set('/gestures.js','gestures.js')
-for(const {file,replyFile} of taunts){
-  for(const name of [file,replyFile])if(name)files.set('/'+name,name)
-}
-for(const name of ['three.module.min.js','three.core.min.js'])files.set('/'+name,'node_modules/three/build/'+name)
-for(const [font,w] of [['bangers',400],['barlow',700],['barlow-condensed',800]])
-  files.set('/'+font+'.woff2','node_modules/@fontsource/'+font+'/files/'+font+'-latin-'+w+'-normal.woff2')
+import {files} from './assets.js'
+import config from './vercel.json' with {type:'json'}
 const app=createServer(async(req,res)=>{
+  for(const {key,value} of config.headers[0].headers)res.setHeader(key,value)
+  if(req.url==='/api/account')return account(req,res)
   const file=files.get(req.url.split('?')[0])
   if(!file){res.writeHead(404).end();return}
   try{
@@ -28,27 +23,52 @@ const app=createServer(async(req,res)=>{
   }catch{res.writeHead(500).end()}
 })
 const rooms=new Map()
-const wss=new WebSocketServer({server:app,maxPayload:512})
+const arrivals=new Map()
+const wss=new WebSocketServer({server:app,path:'/api/ws',maxPayload:512,perMessageDeflate:false,
+  verifyClient({req}){
+    if(!isTrustedOrigin(req.headers.origin)||wss.clients.size>=400)return false
+    const ip=(process.env.VERCEL?req.headers['x-vercel-forwarded-for']:null)||req.socket.remoteAddress
+    const key=hash(String(ip)),now=Date.now()
+    let quota=arrivals.get(key)
+    if(!quota||quota.until<=now){
+      if(arrivals.size>=5000)return false
+      arrivals.set(key,quota={count:0,until:now+60000})
+    }
+    return ++quota.count<=40
+  }
+})
+setInterval(()=>{for(const [key,q] of arrivals)if(q.until<=Date.now())arrivals.delete(key)},60000).unref()
 function send(c,data){if(c.readyState===1&&c.bufferedAmount<65536)c.send(JSON.stringify(data))}
 function lobby(r){
   r.members.forEach((c,i)=>send(c,{kind:'lobby',id:c.id,code:r.code,host:i===0,ready:r.members.filter((m,j)=>!j||m.ready).map(m=>m.id),ids:r.members.map(m=>m.id)}))
 }
-wss.on('connection',c=>{
+wss.on('connection',(c,req)=>{
+  c.on('error',()=>c.terminate())
+  c.opened=Date.now()
+  c.sessionKey=sessionHash(req)
+  c.runId=randomUUID()
+  let windowStart=Date.now(),messages=0
   let room
   c.alive=true
   c.on('pong',()=>c.alive=true)
-  c.on('message',buf=>{
+  c.on('message',(buf,binary)=>{
+    if(binary)return c.close(1003)
+    if(Date.now()-windowStart>1000){windowStart=Date.now();messages=0}
+    if(++messages>50)return c.close(1008)
     let m
     try{m=JSON.parse(buf)}catch{return}
-    if(!m)return
+    if(!m||typeof m.kind!=='string')return
     if(!room){
       if(m.kind==='create'){
         let code
-        do{code=randomInt(10000,100000).toString()}while(rooms.has(code))
+        do{code=randomInt(10000000,100000000).toString()}while(rooms.has(code))
         room={code,members:[]};rooms.set(code,room)
       }else if(m.kind==='join'){
-        const r=rooms.get(m.code)
-        if(!r||r.s||r.members.length>=4)return send(c,{kind:'error',text:'Room unavailable, full or already running.'})
+        const r=typeof m.code==='string'&&rooms.get(m.code)
+        if(!r||r.s||r.members.length>=4){
+          send(c,{kind:'error',text:'Room unavailable, full or already running.'})
+          return c.close(1008)
+        }
         room=r
       }else return
       c.id=[1,2,3,4].find(id=>!room.members.some(x=>x.id===id))
@@ -57,8 +77,11 @@ wss.on('connection',c=>{
       c.ready=m.ready===true
       lobby(room)
     }else if(m.kind==='start'&&room.members[0]===c&&!room.s&&room.members.length>=2&&room.members.slice(1).every(m=>m.ready)){
-      room.s=create(room.members.map(x=>x.id));room.road=track(room.s.seed)
-    }else if(m.kind==='act'&&room.s){
+      room.s=create(room.members.map(x=>x.id));room.road=track(room.s.seed);room.started=Date.now()
+      room.matchId=randomUUID()
+      room.expected=room.members.length
+      for(const member of room.members)member.started=true
+    }else if(m.kind==='act'&&room.s&&actions.includes(m.key)){
       act(room.s,room.s.players.find(p=>p.id===c.id),m.key)
     }
   })
@@ -73,7 +96,18 @@ wss.on('connection',c=>{
     }
   })
 })
-setInterval(()=>{for(const c of wss.clients){if(!c.alive)c.terminate();else{c.alive=false;c.ping()}}},25000)
+setInterval(()=>{for(const c of wss.clients){if(!c.alive||(!c.started&&Date.now()-c.opened>180000))c.terminate();else if(c.readyState===1){c.alive=false;c.ping()}}},25000).unref()
+async function saveRoom(c,r,p){
+  c.saving=true
+  const stats=result(r.s,p)
+  try{
+    if(!c.sessionKey)return
+    const now=Date.now()
+    const [saved]=await sql("INSERT INTO runs(id,player,mode,seed,started,finished,cash,distance,hits,bumps,seconds) SELECT ?,player,'team',?,?,?,?,?,?,?,? FROM sessions WHERE token=? AND expires>? ON CONFLICT(id) DO NOTHING RETURNING id",c.runId,r.s.seed,r.started,now,...stats,c.sessionKey,now)
+    send(c,{kind:saved?'saved':'unsaved'})
+    if(saved)await sql('INSERT INTO team_entries(run_id,match_id,expected) VALUES(?,?,?) ON CONFLICT(run_id) DO NOTHING',c.runId,r.matchId,r.expected)
+  }catch{send(c,{kind:'unsaved'})}
+}
 let last=performance.now(),frame=0
 setInterval(()=>{
   const now=performance.now()
@@ -82,8 +116,13 @@ setInterval(()=>{
     last+=1000/60;frame++
     for(const r of rooms.values())if(r.s&&!r.s.end){
       tick(r.s,r.road)
+      for(const c of r.members){
+        const p=r.s.players.find(p=>p.id===c.id)
+        if(!c.saving&&p&&(p.fallen||r.s.end))saveRoom(c,r,p)
+      }
       if(frame%3===0||r.s.end)for(const c of r.members)send(c,{kind:'state',s:r.s})
     }
   }
-},8)
-app.listen(process.env.PORT||4173,()=>console.log('Bola Must Go on port '+app.address().port))
+},8).unref()
+export default app
+if(!process.env.VERCEL&&process.env.NODE_ENV!=='test')app.listen(process.env.PORT||4173,()=>console.log('Bola Must Go on port '+app.address().port))

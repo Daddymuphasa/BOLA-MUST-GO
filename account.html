@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player account · Bola Must Go!</title>
+<link rel="stylesheet" href="/account.css"><script type="module" src="/account.js"></script></head>
+<body class="player">
+<header><a href="/">‹ Back to game</a><a href="/admin.html" id="admin" hidden>Admin portal ↗</a></header>
+<main>
+<small>Bola Must Go! / Player account</small>
+<h1 id="title">Save your runs</h1>
+<p id="status" role="status">Checking your session…</p>
+<section id="signin" hidden>
+  <div id="google" aria-live="polite">Loading Google sign-in…</div>
+  <div class="divider">Wallet sign-in</div>
+  <button id="ethereum">BNB / Ethereum <span>Connect →</span></button>
+  <button id="solana">Solana <span>Connect →</span></button>
+  <p>Use a wallet browser or extension. Sign a free message only. We never need a seed phrase or token approval.</p>
+  <p>Each sign-in method has a separate profile. We store your public address or verified email and your game results.</p>
+  <a href="/">Continue as guest →</a>
+</section>
+<section id="history" hidden>
+  <div class="divider">Airdrop wallets · optional</div>
+  <p>Register by signing a message. We store the address with your scores for possible future airdrops. No rewards are guaranteed. Removing it opts you out of future exports.</p>
+  <div id="wallets"></div>
+  <div class="divider">Verified scores · <a href="/ranks.html">Leaderboard ↗</a></div>
+  <div id="table"></div>
+  <nav><a href="/">Play now →</a><button id="logout">Sign out</button></nav>
+</section>
+</main></body></html>

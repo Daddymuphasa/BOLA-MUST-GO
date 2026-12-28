@@ -1,0 +1,40 @@
+import {test,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import WebSocket from 'ws'
+
+process.env.NODE_ENV='test'
+delete process.env.DATABASE_URL
+process.env.APP_ORIGIN='https://test.example'
+const {default:app}=await import('./server.js')
+await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve))
+after(()=>app.close())
+const url='ws://127.0.0.1:'+app.address().port+'/api/ws'
+const connect=origin=>new WebSocket(url,{origin})
+
+test('room handshake requires the configured game origin',async()=>{
+  for(const origin of [undefined,'https://different.example']){
+    const c=connect(origin)
+    await assert.rejects(once(c,'open'),/403|401/)
+  }
+})
+
+test('room codes have eight digits and the host controls starting',async t=>{
+  const host=connect(process.env.APP_ORIGIN)
+  const guest=connect(process.env.APP_ORIGIN)
+  t.after(()=>{host.terminate();guest.terminate()})
+  await Promise.all([once(host,'open'),once(guest,'open')])
+  const receive=async c=>JSON.parse((await once(c,'message'))[0])
+  host.send(JSON.stringify({kind:'create'}))
+  const {code}=await receive(host)
+  assert.match(code,/^\d{8}$/)
+  guest.send(JSON.stringify({kind:'join',code}))
+  const first=await receive(guest)
+  assert.equal(first.host,false)
+  assert.equal(first.ids.length,2)
+  guest.send(JSON.stringify({kind:'ready',ready:true}))
+  assert.equal((await receive(guest)).ready.length,2)
+  guest.send(JSON.stringify({kind:'start'}))
+  guest.send(JSON.stringify({kind:'ready',ready:false}))
+  assert.equal((await receive(guest)).kind,'lobby')
+})

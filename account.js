@@ -1,0 +1,188 @@
+import {api} from './client.js'
+const $=id=>document.getElementById(id)
+const status=message=>$('status').textContent=message
+const cash=n=>'₦'+Number(n).toLocaleString('en-US')
+const date=n=>new Date(Number(n)).toLocaleString()
+const short=s=>s.length>32?s.slice(0,8)+'…'+s.slice(-6):s
+function el(tag,text){
+  const node=document.createElement(tag)
+  node.textContent=text
+  return node
+}
+function table(head,rows){
+  const t=document.createElement('table')
+  const h=t.createTHead().insertRow()
+  for(const name of head)h.append(el('th',name))
+  const body=t.createTBody()
+  for(const row of rows){
+    const r=body.insertRow()
+    for(const value of row)r.insertCell().append(value)
+  }
+  $('table').replaceChildren(rows.length?t:el('p','No completed runs yet.'))
+}
+function runs(rows,admin=false){
+  table([...(admin?['Player']:[]),'Recovered','Mode','Hits','Distance','Trips','Time','Finished'],
+    rows.map(r=>[...(admin?[short(r.label)]:[]),cash(r.cash),r.mode,r.hits,r.distance+' m',r.bumps,r.seconds+'s',date(r.finished)]))
+}
+async function login(proof,register){
+  if(register){
+    await api('register',{proof})
+    await loadWallets()
+    status('Wallet verified and registered.')
+    return
+  }
+  await api('login',{proof})
+  location.replace('/account.html')
+}
+function error(e){
+  status(e.status===409?'That wallet or network is already registered.':e.status===503?'Account storage is temporarily unavailable. You can still play as a guest.':e.status===429?'Too many attempts. Try again in a minute.':e.status===403?'Administrator access required.':
+    e.status===401?'Sign-in expired or invalid. Reload to sign in again.':'Could not complete the request. Please try again.')
+}
+async function wallet(provider,register=false){
+  const eth=provider==='ethereum'
+  const wallet=eth?window.ethereum:window.phantom?.solana||window.solana
+  if(!wallet)return status('Open this page in '+(eth?'MetaMask or another Ethereum wallet.':'Phantom or another Solana wallet.'))
+  const buttons=document.querySelectorAll('#signin button,#wallets button')
+  buttons.forEach(b=>b.disabled=true)
+  try{
+    const address=eth?(await wallet.request({method:'eth_requestAccounts'}))[0]:(await wallet.connect()).publicKey.toString()
+    const chain=eth?Number(await wallet.request({method:'eth_chainId'})):undefined
+    const {payload}=await api(register?'walletChallenge':'challenge',{provider,address,chain})
+    status('Check the domain, then sign the message in your wallet.')
+    const bytes=new TextEncoder().encode(payload)
+    if(eth){
+      const hex='0x'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+      await login(await wallet.request({method:'personal_sign',params:[hex,address]}),register)
+    }else{
+      const {signature}=await wallet.signMessage(bytes,'utf8')
+      await login(btoa(String.fromCharCode(...signature)),register)
+    }
+  }catch(e){if(e.code===4001)status('Sign-in cancelled.');else error(e)}
+  finally{buttons.forEach(b=>b.disabled=false)}
+}
+async function loadWallets(){
+  const {wallets}=await api('wallets')
+  $('wallets').replaceChildren()
+  for(const [network,name] of [['bsc','BNB Smart Chain'],['solana','Solana']]){
+    const entry=wallets.find(w=>w.network===network)
+    const row=el('div',''),action=el('button',entry?'Remove':'Register')
+    row.append(el('strong',name),action)
+    if(entry)row.append(el('code',entry.address))
+    action.onclick=async()=>{
+      if(!entry)return wallet(network==='bsc'?'ethereum':'solana',true)
+      if(!confirm('Remove the '+name+' address from future airdrop exports?'))return
+      try{await api('removeWallet',{network});await loadWallets();status('Address removed.')}catch(e){error(e)}
+    }
+    $('wallets').append(row)
+  }
+}
+async function snapshot(){
+  try{
+    const data=await api('admin',{view:'airdrop'})
+    const a=el('a','')
+    a.download='private-wallets-'+data.generated.slice(0,10)+'.json'
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+  }catch(e){error(e)}
+}
+async function signIn(clientId){
+  $('signin').hidden=false
+  status('Sign in to keep verified scores across devices.')
+  for(const provider of ['ethereum','solana'])$(provider).onclick=()=>wallet(provider)
+  if(!clientId){$('google').textContent='Google sign-in is awaiting setup.';return}
+  const box=$('google')
+  function retry(message){
+    const button=el('button','Retry Google sign-in')
+    button.onclick=()=>location.reload()
+    box.replaceChildren(el('p',message),button)
+  }
+  const started=Date.now()
+  const library=new Promise((resolve,reject)=>{
+    const script=document.createElement('script')
+    const timer=setTimeout(reject,12000)
+    script.src='https://accounts.google.com/gsi/client'
+    script.onload=()=>{clearTimeout(timer);resolve(window.google?.accounts?.id)}
+    script.onerror=()=>{clearTimeout(timer);reject()}
+    document.head.append(script)
+  })
+  try{
+    const [id,{payload,expiresIn}]=await Promise.all([library,api('challenge',{provider:'google'})])
+    const expiry=setTimeout(()=>retry('Google sign-in expired.'),expiresIn*1000-(Date.now()-started))
+    let submitted=false
+    id.initialize({client_id:clientId,nonce:payload,callback:async response=>{
+      if(submitted)return
+      submitted=true
+      clearTimeout(expiry)
+      box.textContent='Signing in with Google…'
+      $('signin').inert=true
+      try{
+        await api('login',{provider:'google',proof:response.credential})
+        location.replace('/account.html')
+      }catch(e){
+        $('signin').inert=false
+        error(e)
+        retry('Start a fresh Google sign-in to try again.')
+      }
+    }})
+    box.replaceChildren()
+    id.renderButton(box,{theme:'outline',size:'large',shape:'pill',width:Math.min(400,box.clientWidth)})
+  }catch(e){
+    if(e?.status)error(e)
+    retry('Google sign-in could not load. Check your connection or open this page in your browser.')
+  }
+}
+let view='players',page=0,player='',request=0
+async function show(next=view,index=page,filter=player){
+  const seq=++request
+  try{
+    const {stats,rows,summary}=await api('admin',{view:next,page:index,player:filter,search:$('query').value})
+    if(seq!==request)return
+    view=next;page=index;player=filter
+    $('records').hidden=false
+    $('lookup').hidden=view!=='players'
+    status(summary?summary.label+' · Player ID '+summary.id:'All players · updated '+new Date().toLocaleTimeString())
+    $('stats').replaceChildren()
+    const records=summary||stats
+    for(const [name,value] of [summary?['Total hits',summary.total_hits]:['Players',stats.players],['Completed runs',records.games],['High score',cash(records.best)],['Total recovered',cash(records.total_cash)]]){
+      const tile=document.createElement('div')
+      tile.append(el('small',name),el('strong',value))
+      $('stats').append(tile)
+    }
+    $('prev').disabled=!page
+    $('next').disabled=rows.length<=25
+    $('page').textContent='Page '+(page+1)
+    for(const name of ['players','runs'])$(name).setAttribute('aria-pressed',String(name===view))
+    if(view==='runs')runs(rows.slice(0,25),true)
+    else table(['Player ↗','Sign-in','Best','Runs','Total recovered','Hits','Distance','Last run','Joined','Last login'],rows.slice(0,25).map(r=>{
+      const link=el('button',short(r.label))
+      link.title=r.label
+      link.onclick=()=>show('runs',0,r.id)
+      return [link,r.provider,cash(r.best),r.games,cash(r.total_cash),r.total_hits,r.total_metres+' m',r.last_run?date(r.last_run):'—',date(r.joined),date(r.last_login)]
+    }))
+    if(view==='players'&&!rows.length)$('table').replaceChildren(el('p','No matching players.'))
+  }catch(e){$('records').hidden=true;error(e)}
+}
+async function init(){
+  const {user,google}=await api('me')
+  if($('records')){
+    if(!user?.admin)return status('Sign in with the authorized Google account under My account.')
+    $('players').onclick=()=>show('players',0,'')
+    $('export').onclick=snapshot
+    $('lookup').onsubmit=e=>{e.preventDefault();show('players',0,'')}
+    $('runs').onclick=()=>show('runs',0,'')
+    $('refresh').onclick=()=>show()
+    $('next').onclick=()=>show(view,page+1)
+    $('prev').onclick=()=>show(view,page-1)
+    return show()
+  }
+  if(!user)return signIn(google)
+  $('title').textContent='My runs'
+  $('admin').hidden=!user.admin
+  status(user.label+' · Last 25 verified runs')
+  $('history').hidden=false
+  $('logout').onclick=()=>api('logout').then(()=>location.replace('/')).catch(error)
+  await Promise.all([api('history').then(data=>runs(data.runs)),loadWallets()])
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+init().catch(error)

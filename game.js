@@ -1,9 +1,16 @@
 import {dialogue} from './taunts.js'
+import {api} from './client.js'
 import {swipeControls} from './gestures.js'
 import {radio} from './radio.js'
 import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,rideHits,impact,power,grabTime} from './sim.js'
 import {soundBank,burst,hitDuration} from './effects.js'
 const $=id=>document.getElementById(id)
+let profile,recording,frames=0,attempt=0
+const identity=api('me').then(({user})=>{
+  profile=user
+  if(user)$('account').textContent='My runs'
+}).catch(()=>{})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const panel=$('panel'),canvas=document.createElement('canvas')
 document.body.prepend(canvas)
 canvas.hidden=true
@@ -41,6 +48,7 @@ function modal(title,html,buttons){
   if(!panel.open)panel.showModal()
 }
 function home(){
+  attempt++
   bank?.stop();$('burst').hidden=true
   viewing=false;$('viewer').hidden=true
   radio.update(null);playing=false;paused=false;cancelAnimationFrame(raf)
@@ -122,7 +130,20 @@ async function prepare(next,withIntro=false){
   if(intro)await intro
   next()
 }
-function solo(){prepare(()=>{id=1;begin(create([1]))},!muted&&!introPlayed)}
+function solo(){
+  const current=++attempt
+  const run=identity.then(()=>profile?api('start'):null).catch(()=>null)
+  prepare(async()=>{
+    if(profile&&!opening.open)modal('Starting run…','',[['Cancel',home]])
+    const ticket=await run
+    if(current===attempt&&!playing)startSolo(ticket)
+  },!muted&&!introPlayed)
+}
+function startSolo(ticket){
+  id=1
+  begin(create([1],ticket?.seed))
+  if(ticket)recording={id:ticket.id,inputs:[]}
+}
 $('solo').onclick=solo
 function showCharacter(index){
   demoHit=null;$('burst').hidden=true;bank?.stop()
@@ -166,12 +187,12 @@ $('pick').onclick=()=>{
 }
 $('multi').onclick=()=>prepare(multiplayer)
 function multiplayer(error=''){
-  modal('Multiplayer','<p>Team up with 2–4 runners on this server. Share your room code with friends.</p><p><b>'+error+'</b></p><input id="code" maxlength="5" inputmode="numeric" placeholder="5-digit room code" aria-label="Room code">',
-  [['Join room',()=>{let code=$('code').value.trim();if(/^\d{5}$/.test(code))connect(code);else multiplayer('Enter five digits.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
+  modal('Multiplayer','<p>Team up with 2–4 runners on this server. Share your room code with friends.</p><p><b>'+error+'</b></p><input id="code" maxlength="8" inputmode="numeric" placeholder="8-digit room code" aria-label="Room code">',
+  [['Join room',()=>{let code=$('code').value.trim();if(/^\d{8}$/.test(code))connect(code);else multiplayer('Enter eight digits.')},'green'],['Create room',()=>connect(),'primary'],['Back',home]])
 }
 function connect(code){
   modal('Connecting…','',[['Cancel',home]])
-  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/ws')
   ws.onopen=()=>ws.send(JSON.stringify({kind:code?'join':'create',code}))
   ws.onclose=()=>{home();multiplayer('Connection lost. Try again.')}
   ws.onmessage=e=>{
@@ -190,7 +211,7 @@ function connect(code){
       const action=m.host
         ?[canStart?'Start chase':m.ids.length===1?'Waiting for players':'Waiting for crew',canStart?()=>ws.send('{"kind":"start"}'):null,'primary']
         :[ready?'Cancel ready':'Ready up',()=>ws.send(JSON.stringify({kind:'ready',ready:!ready})),'primary']
-      modal('Room '+m.code,'<p>'+m.ids.length+'/4 runners · Share the code with friends</p><ul class="roster">'+slots+'</ul>',
+      modal('Room '+m.code,'<p>'+m.ids.length+'/4 runners · Share the code with friends</p><ul class="roster">'+slots+'</ul><p>For team rankings, everyone must finish on separate signed-in accounts.</p>',
         [action,['Copy room code',async e=>{
           const button=e.currentTarget
           try{await navigator.clipboard.writeText(m.code);button.textContent='Copied!'}
@@ -204,6 +225,7 @@ function connect(code){
   }
 }
 function begin(state){
+  recording=null;frames=0
   gestures.cancel()
   serial=lastGrab=endDelay=0
   panel.close();$('home').hidden=true;canvas.hidden=$('hud').hidden=false
@@ -211,6 +233,8 @@ function begin(state){
   $('taunt').hidden=true;s=state;road=track(s.seed);previous={};notice=0;lag=0;playing=true;paused=false
   $('pause').textContent=ws?'×':'Ⅱ'
   $('label').textContent=ws?'Team':'Recovered'
+  $('standings').hidden=!ws
+  $('standings').textContent=''
   $('track').max=upgradeCash
   last=stamp=performance.now()
   raf=requestAnimationFrame(loop)
@@ -252,7 +276,13 @@ function renderTaunt(p){
 function input(key){
   if(!playing||panel.open||s.t<0)return
   if(ws){if(ws.readyState===1)ws.send(JSON.stringify({kind:'act',key}))}
-  else act(s,s.players[0],key)
+  else{
+    if(recording&&!s.end){
+      if(recording.inputs.length>=18000)recording=null
+      else recording.inputs.push([frames,key])
+    }
+    act(s,s.players[0],key)
+  }
 }
 for(const key of ['left','right','jump','throw'])$(key).onpointerdown=e=>{e.preventDefault();input(key)}
 document.addEventListener('keydown',e=>{
@@ -312,10 +342,23 @@ function loop(now){
     s.t=-Math.min(3,speechTimeLeft())
   }else if(!ws){
     lag+=elapsed
-    while(lag>=dt){tick(s,road);lag-=dt}
+    while(lag>=dt){
+      if(recording&&s.t<0){
+        s.t=Math.min(0,s.t+dt)
+      }else if(!s.end){
+        tick(s,road)
+        if(recording)frames++
+      }
+      lag-=dt
+    }
   }
   if(ws)road.extend(s.d)
   radio.update(s);const p=s.players.find(r=>r.id===id)
+  if(ws&&s.t>=0){
+    const board=s.players.slice().sort((a,b)=>b.score-a.score||a.id-b.id)
+    const standings=board.map((r,i)=>(i+1)+'. '+(r===p?'YOU':'P'+r.id)+'  '+amount(r.score)).join('\n')
+    if($('standings').textContent!==standings)$('standings').textContent=standings
+  }
   renderTaunt(p)
   if(s.end)endDelay+=elapsed
   const extra=s.end?endDelay:ws?Math.max(0,Math.min(.08,(now-stamp)/1000)):lag
@@ -394,5 +437,13 @@ function loop(now){
       (p.fallen?'<p>Two collisions. You fell!</p>':'')+'<p><b>'+amount(s.cash)+'</b> recovered'+'</p><p>He grabbed back '+amount(s.snatched)+'</p><p>'+Math.floor(p.d)+' m · '+p.hits+' hits · '+p.bumps+' stumbles</p>'+
       s.players.map(r=>'<p>Runner '+r.id+(r===p?' (you)':'')+' · '+amount(r.score)+'</p>').join(''),
       [[$('label').textContent==='Team'?'Multiplayer':'Run again',$('label').textContent==='Team'?()=>multiplayer():solo,'primary'],['Main menu',home]])
+    if(profile&&$('label').textContent!=='Team'){
+      const notice=document.createElement('p')
+      $('inside').append(notice)
+      notice.textContent=recording?'Verifying run…':'Offline run · saved on this device only'
+      if(recording)api('finish',{...recording,frames})
+        .then(({cash})=>notice.textContent='Verified · ₦'+Number(cash).toLocaleString('en-US'))
+        .catch(()=>notice.textContent='Could not verify · local best only')
+    }
   }
 }

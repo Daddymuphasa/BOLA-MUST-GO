@@ -1,0 +1,10 @@
+motion/
+tokens/
+.env*
+.bola.sqlite*
+AGENTS.override.md
+cover.png
+music-40s-*
+dist/
+*.test.js
+*.md

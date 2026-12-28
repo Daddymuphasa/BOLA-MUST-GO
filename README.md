@@ -8,7 +8,32 @@ Shared cash unlocks a keke at ₦20,000, a black SUV at ₦40,000 and one escort
 
 ## Run
 
-Use Node.js 22 or newer. Run `npm ci`, then `npm start` and open [localhost:4173](http://localhost:4173). Set the PORT environment variable to use a different port. Use a WebGL 2 browser. The cover, fonts and Three.js are served locally.
+Use Node.js 24. Run `npm ci`, then `npm start` and open [127.0.0.1:4173](http://127.0.0.1:4173). Use the exact origin configured for the server. Use a WebGL 2 browser. The cover, fonts and Three.js are served locally.
+
+## Player accounts and admin
+
+Open `/account.html` to sign in, see the last 25 verified scores, or sign out. Google, Ethereum and Solana identities have separate histories. The wallet flow needs an injected wallet provider and a message signature. It never requests a transfer. Guest bests stay in the browser. Solo verification replays inputs from a server-issued seed, with a 30-minute play limit, 18,000 inputs and a two-hour submission deadline. This rejects fabricated totals but cannot establish whether a human supplied the inputs. Multiplayer results come from the room simulation when a player falls or the chase ends. Leaving early disconnects the runner.
+
+The read-only `/admin.html` page lists players, recent runs and individual histories. The API checks the administrator's Google identity on every request. Set the following in a private local `.env.local` or the hosting environment. Restart or redeploy after changes.
+
+| Variable | Purpose |
+| --- | --- |
+| APP_ORIGIN | Exact browser origin, without a trailing slash. Local default is http://127.0.0.1:4173. Set https://bola-must-go.vercel.app for production. |
+| GOOGLE_CLIENT_ID | Public Web OAuth client ID with the app origin authorized in Google Auth Platform. No client secret is needed. |
+| ADMIN_GOOGLE_EMAIL | Single lowercase Gmail address for admin access. Leaving it unset disables admin access. |
+| DATABASE_URL | Sensitive PostgreSQL connection string for the restricted bola_app login on the dedicated database. Use the transaction pooler on port 6543 with TLS certificate verification. Never use a database owner credential. |
+
+Development falls back to local SQLite in `.bola.sqlite`. Production refuses that fallback. PostgreSQL uses a private `bola` schema with the tables in `schema.sql`, row-level security and a dedicated runtime role. Keep that schema out of the public Data API. Running tests uses disposable in-memory data. Run `node --test`, `node build.js`, then `node verify-room.js` with the server running. The build copies only allowlisted client assets to `dist`.
+
+## Rankings and airdrop records
+
+The public leaderboard at `/ranks.html` refreshes every 15 seconds while visible. Solo and multiplayer rank the best completed personal run per profile. Teams rank the best combined score earned in one multiplayer chase by the same set of 2–4 signed-in accounts. Every original member must have a saved result. Guest rooms and incomplete results do not enter the team ranking. Equal cash shares a rank. The top 100 rows are shown plus your best position if outside that list. Live room standings are temporary and can include guests.
+
+The Solana-only BMG supply plan and offline rehearsal are documented in [tokens/README.md](tokens/README.md). Install those isolated dependencies before running the full test suite. No token mint or lock is deployed.
+
+Register a wallet in My account using a separate message signature. One address per network per profile is allowed. A verified registration is for potential distributions only. It does not merge identities or grant account access. Removing a registration excludes it from later snapshots. It does not erase historical exports or wallet-based sign-in data.
+
+The admin portal has a private JSON export capped at 10,000 addresses. The best individual scores for solo and multiplayer are in whole game naira. A missing score is null. A single player can have two rows. Verify registrations, deduplicate across networks, review suspicious play and agree on eligibility before allocating anything. Neither replay verification nor wallet ownership proves one unique human per player.
 
 ## Play
 
@@ -35,7 +60,7 @@ Move with A/D or left/right. Jump with W or up. Tap Space to throw the held obje
 
 ## Multiplayer
 
-Choose Multiplayer and Create room. Give the five-digit code to up to three friends using the same server. They choose Multiplayer, enter the code and select Join room. Each guest selects Ready up. The host can start when all guests are ready. For testing on a second device, use the host's LAN address and port on a reachable private network. A localhost address only works on the host itself.
+Choose Multiplayer and Create room. Give the eight-digit code to up to three friends using the same server. They choose Multiplayer, enter the code and select Join room. Each guest selects Ready up. The host can start when all guests are ready. For testing on a second device, use the host's LAN address and port on a reachable private network. A localhost address only works on the host itself.
 
 The Node server simulates at 60 ticks per second and sends room snapshots at 20 Hz. Rooms are transient and close when everyone leaves. Personal bests are per browser. Internet play needs a reachable Node server with WebSocket upgrades and HTTPS. Use a single instance for the in-memory rooms. This development build has no accounts, durable leaderboards, reconnects or public matchmaking.
 

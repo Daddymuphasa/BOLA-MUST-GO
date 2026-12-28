@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Bola Must Go!</title>
+<link rel="stylesheet" href="/account.css"><script type="module" src="/account.js"></script></head>
+<body>
+<header><a href="/">‹ Back to game</a><a href="/account.html">My account ↗</a></header>
+<main>
+<small>Bola Must Go! / Admin portal</small>
+<h1>Chase records</h1>
+<p id="status" role="status">Checking administrator access…</p>
+<section id="records" hidden>
+  <div id="stats"></div>
+  <nav><button id="players">Players</button><button id="runs">Latest runs</button><button id="refresh">Refresh ↻</button></nav>
+  <details><summary>Private airdrop records</summary>
+    <p>Includes registered addresses, internal player IDs and both high scores. Store privately. Group by player ID before allocating rewards across networks.</p>
+    <button id="export">Download JSON snapshot</button>
+  </details>
+  <form id="lookup"><input id="query" type="search" maxlength="254" aria-label="Find a player" placeholder="Email, wallet address or player ID"><button>Find player</button></form>
+  <div id="table"></div>
+  <nav><button id="prev">‹ Previous</button><span id="page"></span><button id="next">Next ›</button></nav>
+</section>
+</main></body></html>
