@@ -50,8 +50,8 @@ function startFinale(){
   music()
   function display(now){
     if(stage!==finale)return
-    const beat=muted||!soundtrack.beat?(now-stage.start)/500:soundtrack.beat
-    draw.finale(reduced.matches ? .37 : beat,s.d,stacked.matches)
+    const beat=(now-stage.start)/500
+    draw.finale(reduced.matches ? 6.5 : beat,s.d,stacked.matches)
     if(!reduced.matches)raf=requestAnimationFrame(display)
   }
   display(performance.now())
