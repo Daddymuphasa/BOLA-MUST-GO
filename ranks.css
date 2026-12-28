@@ -17,7 +17,7 @@ aside{margin:12px 0;padding:12px 18px;border-radius:12px}
 #sync{font-size:14px;color:#90e7c5}
 .play{display:inline-block;padding:10px 20px;background:#ffd229;color:#081a20;text-decoration:none;border-radius:5px;font:23px Bang}
 @media(max-width:680px){
- nav{display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:2px}
+ nav{display:grid;grid-template-columns:1fr 1fr;gap:2px}
  nav button{min-width:0;padding:10px 4px;font-size:15px}
  .row{grid-template-columns:36px 1fr auto;font-size:14px;padding:12px 10px;gap:6px}
  .row span:nth-child(3),.row span:nth-child(4){display:none}
@@ -26,6 +26,8 @@ aside{margin:12px 0;padding:12px 18px;border-radius:12px}
 
 .rankings nav button{min-height:44px;border-radius:4px;font:19px Cond;text-transform:uppercase;letter-spacing:1px}
 .rankings nav button:hover:not([aria-pressed=true]){background:#15443e;color:white}
+#population{display:block;color:#89edbc;margin-bottom:12px}
+#pager{display:flex;align-items:center;justify-content:space-between;margin-top:12px}
 #display{border-top:3px solid #ffcf22}
 .row span:nth-child(2){min-width:0;overflow-wrap:anywhere}
 .play{box-shadow:inset 0 -4px #e79a11,0 3px #061215;transform:skew(-6deg);padding:12px 22px;letter-spacing:1px}

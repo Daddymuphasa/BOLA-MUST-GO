@@ -6,12 +6,14 @@
 <body class="rankings">
 <header><a href="/">‹ Back to game</a><a href="/account.html">My account ↗</a></header>
 <main>
-<small>All cities / All-time top 100</small>
+<small>All cities / All time</small>
 <h1>Leaderboard</h1>
-<nav><button id="solo" aria-pressed="true">Solo</button><button id="team" aria-pressed="false">Multiplayer</button><button id="squads" aria-pressed="false">Teams</button></nav>
-<p id="rules">Each runner’s highest verified solo score.</p>
+<nav aria-label="Rankings"><button id="general" aria-pressed="true">General</button><button id="squads" aria-pressed="false">Multiplayer</button></nav>
+<p id="rules"></p>
+<strong id="population"></strong>
 <aside id="mine" hidden></aside>
 <section id="display" aria-label="Ranked scores"></section>
+<div id="pager" hidden><button id="prev">‹ Previous</button><span id="page"></span><button id="next">Next ›</button></div>
 <p id="sync" role="status">Loading scores…</p>
 <a href="/" class="play">Start a chase →</a>
 </main></body></html>

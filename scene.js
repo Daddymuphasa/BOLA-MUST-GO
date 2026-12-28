@@ -314,11 +314,12 @@ export async function build(canvas,output=null){
     camera.up.set(0,1,0)
   }
   function preview(i,t,angle,hit){
+    if(camera.view?.enabled)camera.clearViewOffset()
     if(!city)loadCity(0)
     roadView(t*7)
     if(camera.fov!==50){camera.fov=50;camera.updateProjectionMatrix()}
     const r=cast[i];boss.g.scale.setScalar(1.155)
-    r.g.visible=true
+    r.g.visible=true;r.setInk(true)
     const [kick,greed,yell]=reaction(hit,t)
     r.pose(0,0,t,0,0,0,0,kick,0,false,greed,yell)
     const range=Math.max(i===0?4.85:3.86,(i===0?2.89:1.75)/camera.aspect)
@@ -330,6 +331,7 @@ export async function build(canvas,output=null){
     return spot
   }
   function draw(s,road,id,t,d,elapsed,selected){
+    if(camera.view?.enabled)camera.clearViewOffset()
     loadCity(cityOf(s.seed))
     if(camera.fov!==gameFov){camera.fov=gameFov;camera.updateProjectionMatrix()}
     if(!output&&elapsed>0){
@@ -378,23 +380,35 @@ export async function build(canvas,output=null){
       if(pickup)g.rotation.y=.55*Math.sin(t*4)
     }
     const result=s.drops.at(-1)
-    const solo=s.players.length===1
+    const solo=s.players.length===1&&selected!==null
     const playerIndex=solo?selected:id-1
     for(let p of s.players){
       let r=runners[solo?playerIndex:p.id-1],own=p===me
+      if(!own&&d-p.d>6)continue
       r.g.visible=true
+      r.setInk(own||solo||(!modest&&quality>.75))
       const x=positions.get(p.id)??p.x
-      const smooth=x+(p.x-x)*(1-Math.exp(-elapsed*28))
+      const laneRate=Math.max(5,s.speed/6)
+      const target=p.fallen?p.x:p.x+T.MathUtils.clamp(p.lane-p.x,-extra*laneRate,extra*laneRate)
+      // Move on the input frame, then reconcile with the next host snapshot.
+      const smooth=own&&!solo&&!p.fallen
+        ?x+T.MathUtils.clamp(p.lane-x,-elapsed*laneRate,elapsed*laneRate)
+        :x+(target-x)*(1-Math.exp(-elapsed*28))
       positions.set(p.id,smooth)
-      const rx=smooth*2.5+(own?0:(p.id%2?-1:1)),rz=own?0:d-p.d-extra*p.speed
+      // Stagger the third teammate in depth instead of drawing two runners
+      // in exactly the same place when the whole crew shares a lane.
+      const slot=(p.id-id+4)%4
+      const offset=slot===1?-1:slot===3?1:slot===2?1.65:0
+      const rx=smooth*2.5+offset,rz=own?0:d-p.d-extra*p.speed-(slot===2?1.32:0)
       collision(p,t,rx,rz)
       const spit=p.shot?.type==='Spit'
-      r.pose(rx,rz,t<0?t:p.stride+extra*strideRate(p.speed),p.jump,p.stun,p.shot?t-p.shot.t:0,
+      const jump=Math.max(0,p.jump-extra)
+      r.pose(rx,rz,t<0?t:p.stride+extra*strideRate(p.speed),jump,Math.max(0,p.stun-extra),p.shot?t-p.shot.t:0,
         T.MathUtils.clamp((smooth-p.lane)*1.5,-1,1),0,0,spit,0,0,p.fallen?t-p.fallTime:0,p.fallen?0:Math.min(1,Math.max(0,(p.speed-9)/15)+p.boost*.45))
       if(own&&!p.jump&&!p.fallen)footfalls(rx,rz,t,dust.count/6)
       if(p.shot&&t-p.shot.t>.065){
         let a=Math.min(1,(t-p.shot.t-.065)/(throwTime-.065)),g=fetchItem(p.shot.type,true)
-        const height=1.7+1.27*Math.sin(Math.PI*p.jump/.79)
+        const height=1.7+1.27*Math.sin(Math.PI*jump/.79)
         g.position.set((rx+(spit?0:.36))*(1-a)+(p.shot.amount?bx:p.shot.x*2.5)*a,
           height*(1-a)+(s.ride?1.98:1.55)*a+(spit?1:4)*a*(1-a),(rz-.48)*(1-a)-gap*a)
         g.scale.setScalar(spit?.28:.65)
@@ -453,6 +467,7 @@ export async function build(canvas,output=null){
       for(let i=1;i<=2;i++){
         const other=runners[(playerIndex+i)%4]
         other.g.visible=true
+        other.setInk(true)
         other.pose(cx+(i===1?-1:1)*((slim?1.86:2.36)+Math.sin(t*1.5)*.12),1.29+i*.2,t,0,0,0)
       }
     }
@@ -461,6 +476,34 @@ export async function build(canvas,output=null){
     return spot
   }
   draw.preview=preview
+  draw.finale=(beat,distance,stacked)=>{
+    roadView(distance)
+    boss.g.visible=true
+    boss.g.scale.setScalar(1.155)
+    boss.dance(beat)
+    const w=innerWidth,h=innerHeight
+    camera.fov=46
+    camera.setViewOffset(w,h,stacked?0:w*.24,stacked?h*.285:0,w,h)
+    const angle=.18*Math.sin(beat*Math.PI/4)
+    const range=Math.max(stacked?10:4.85,(stacked?3.2:5.7)*h/w)
+    camera.position.set(Math.sin(angle)*range,1.14,-Math.cos(angle)*range)
+    camera.lookAt(0,1.42,0)
+    chips.count=0
+    notes.count=modest?17:32
+    for(let i=0;i<notes.count;i++){
+      const q=i*2.39,u=(beat*.235+i*.618)%1
+      piece.position.set(3.3*Math.sin(q)+.4*Math.cos(beat+q),4.3*(1-u),.45+1.6*Math.cos(q))
+      if(Math.abs(piece.position.x)<1.02)piece.position.z=1.2
+      piece.quaternion.copy(camera.quaternion)
+      piece.rotateZ(q+.58*Math.sin(beat*2+q))
+      piece.rotateX(.88*Math.sin(beat*3+q))
+      piece.scale.setScalar(Math.min(1,u*9,(1-u)*10)*1.12)
+      piece.updateMatrix()
+      notes.setMatrixAt(i,piece.matrix)
+    }
+    notes.instanceMatrix.needsUpdate=true
+    renderer.render(scene,camera)
+  }
   return draw
 }
 const ink=0x221f31,gold=0xffbc08,cream=0xfff0d7,emerald=0x009457

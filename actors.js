@@ -12,12 +12,14 @@ const vertexShader=`
   void main(){
     mat4 skin=bones[int(joint)];
     vec3 p=position;
+    if(cloth>0.){
     p.x+=cloth*.068*sin(phase+p.y*5.);
     float front=smoothstep(.04,.31,-position.z);
     float knee=smoothstep(-.4,.74,sin(phase)*sign(position.x));
     p.y+=cloth*(.105+.052*sin(2.*phase+p.x*8.)+.033*cos(p.z*18.+phase)+front*knee*.094);
     p.z+=cloth*mix(.165+.09*cos(phase+p.x*6.),-.28-.18*knee,front)
        -min(1.,cloth*3.)*front*(1.-cloth)*.23;
+    }
     vec4 world=skin*vec4(p,1.);
     vec3 n=normalize(mat3(skin)*normal);
     vec4 view=viewMatrix*world;
@@ -32,6 +34,11 @@ const fragmentShader=`
   uniform float outline;
   varying vec3 vPaint,vN,vPrint;
   void main(){
+    if(outline>.5){
+      gl_FragColor=vec4(.009,.005,.017,1.);
+      #include <colorspace_fragment>
+      return;
+    }
     vec3 n=normalize(vN);
     float d=dot(n,normalize(vec3(-.6,.79,.48)));
     vec3 shade=mix(vec3(.39,.39,.59),vec3(.69,.66,.77),smoothstep(-.32,-.28,d));
@@ -49,7 +56,7 @@ const fragmentShader=`
     }
     float rim=1.-abs((mat3(viewMatrix)*n).z);
     color+=smoothstep(.68,.96,rim)*vec3(.59,.26,.055)*max(0.,dot(n,vec3(-.75,.65,0.)));
-    gl_FragColor=vec4(outline>.5?vec3(.009,.005,.017):color,1.);
+    gl_FragColor=vec4(color,1.);
     #include <colorspace_fragment>
   }`
 const tau=Math.PI*2, sin=Math.sin,cos=Math.cos
@@ -147,10 +154,12 @@ function rig(parent,face){
       const mat=new T.ShaderMaterial({vertexShader,fragmentShader,vertexColors:true,
         uniforms:{...uniforms,outline:{value:outline}},side:outline?T.BackSide:T.FrontSide})
       const o=new T.Mesh(mesh,mat);o.frustumCulled=false;g.add(o)
+      if(outline)ribbon=o
     }
     return uniforms.phase
   }
-  return {g,bone,oval,box,loft,cord,finish}
+  let ribbon
+  return {g,bone,oval,box,loft,cord,finish,setInk(on){ribbon.visible=on}}
 }
 
 function chiefHead(r,head,skin){
@@ -390,6 +399,37 @@ export function actor(scene,id,texture){
   const rootScale=boss?1.155:[1,1,.97,1.04,.98][id]
   g.scale.set(rootScale*[1,1,.96,1.12,.98][id],rootScale,rootScale)
   return {g,
+    setInk:r.setInk,
+    dance(beat){
+      // Alternating heel taps, shoulder rolls, then a raised-hand flourish.
+      const a=beat*Math.PI,sway=sin(a),pulse=cos(2*a),roll=sin(a*.5)
+      const flourish=(.5-.5*cos(a*.25))**2
+      const height=.825-.066*pulse+.035*sin(a*4)
+      clock.value=a*2
+      g.position.set(0,0,0)
+      shadow.scale.set(.73,.34,1);shadow.position.z=0
+      pelvis.position.set(.13*sway,height,0)
+      pelvis.rotation.set(0,.14*roll,.07*sway)
+      torso.rotation.set(-.1+.1*pulse,-.38*sway+.45*roll,-.19*sway+.07*cos(a*2))
+      head.rotation.set(.07+.14*sin(2*a-.6),.25*sway-.35*roll,.11*sway)
+      cap.rotation.z=.05+.09*sin(a+.45)
+      mouth.scale.setScalar(.12+.42*flourish)
+      sack.rotation.set(.14+.24*sin(a*2-.55),-.18,.2*cos(a))
+      sack.position.y=.29+.06*sin(a*2-.5)
+      for(const {hip,knee,ankle,arm,elbow,side} of limbs){
+        const lift=Math.max(0,-side*sway)**2
+        const z=.065-.35*lift,down=height-.11-.17*lift
+        const lateral=side*.09-pelvis.position.x
+        const bend=Math.acos(Math.min(1,(down*down+z*z+lateral*lateral-.45**2-.435**2)/(2*.45*.435)))
+        const pitch=Math.atan2(-z,down)+Math.atan2(.435*sin(bend),.45+.435*cos(bend))
+        hip.rotation.set(pitch,side*.18,Math.atan2(lateral,down)-pelvis.rotation.z,'ZXY')
+        knee.rotation.x=-bend
+        ankle.rotation.set(bend-pitch+.25*lift,0,-hip.rotation.z)
+        arm.rotation.set(side>0?.36+.16*pulse:.32+.42*cos(a),side*.16,
+          side>0?.73+.13*roll:-1.05-.33*sway-1.08*flourish)
+        elbow.rotation.x=side>0?1.83:1.04+.48*sin(2*a)-.38*flourish
+      }
+    },
     hand(out){return limbs[0].elbow.localToWorld(out.set(0,-.34,0))},
     bag(out){return sack.localToWorld(out.set(0,.37,0))},
     pose(x,z,t,jump=0,stun=0,throwing=0,lean=0,recoil=0,look=0,spit=false,greed=0,yell=0,fall=0,sprint=0){
@@ -450,7 +490,8 @@ export function actor(scene,id,texture){
       const down=height-footY,len=Math.min(.884,Math.hypot(down,footZ))
       const bend=Math.acos((len*len-.45**2-.435**2)/(2*.45*.435))
       const thigh=Math.atan2(-footZ,down)+Math.atan2(.435*sin(bend),.45+.435*cos(bend))
-      hip.rotation.set(thigh*(1-air)+air*(side>0?1.46:.01),0,side*(.053+.162*air))
+      hip.rotation.set(thigh*(1-air)+air*(side>0?1.46:.01),0,side*(.053+.162*air),'XYZ')
+      ankle.rotation.z=0
       knee.rotation.x=-bend*(1-air)-air*(side>0?1.41:1.93)
       ankle.rotation.x=-hip.rotation.x-knee.rotation.x-.95*sin(swing*Math.PI)**2-.25*air
       const pump=cos(tau*(u+.092))

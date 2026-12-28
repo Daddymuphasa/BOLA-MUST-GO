@@ -28,7 +28,9 @@ Development falls back to local SQLite in `.bola.sqlite`. Production refuses tha
 
 ## Rankings and airdrop records
 
-The public leaderboard at `/ranks.html` refreshes every 15 seconds while visible. Solo and multiplayer rank the best completed personal run per profile. Teams rank the best combined score earned in one multiplayer chase by the same set of 2–4 signed-in accounts. Every original member must have a saved result. Guest rooms and incomplete results do not enter the team ranking. Equal cash shares a rank. The top 100 rows are shown plus your best position if outside that list. Live room standings are temporary and can include guests.
+The public leaderboard at `/ranks.html` refreshes every 15 seconds while visible. General ranks each signed-in runner's highest completed individual score across solo and multiplayer. Multiplayer shows the count of distinct accounts with a completed multiplayer run and ranks each team's best combined score from one chase. All 2–4 original members must finish on separate accounts for the team to rank. Equal cash shares a rank. Both boards have 50 entries per page and show your best position even on another page. Live room standings can include guests.
+
+The results screen uses the existing 3D character and Lagos Rush soundtrack. The sound toggle also mutes the radio and game effects. Reduced motion displays a still pose. Multiplayer previews local movement and reconciles each acknowledged input with the host. Collision checks, scores and saved results remain on the host.
 
 Register a wallet in My account using a separate message signature. One address per network per profile is allowed. A verified registration is for potential distributions only. It does not merge identities or grant account access. Removing a registration excludes it from later snapshots. It does not erase historical exports or wallet-based sign-in data.
 

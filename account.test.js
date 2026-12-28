@@ -100,13 +100,14 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
   const solChallenge=await a('walletChallenge',sol)
   await a('register',{proof:Buffer.from(ed25519.sign(Buffer.from(solChallenge.payload),key)).toString('base64')})
   const rank=async (client,mode)=>(await client('ranking',{mode})).rows
-  const publicRows=await rank(anon,'solo')
+  const publicRows=await rank(anon,'general')
   assert.equal(publicRows.length,1)
   assert.equal(publicRows[0].mine,false)
   assert.equal(publicRows[0].cash,saved.cash)
-  assert.equal((await rank(a,'solo'))[0].mine,true)
+  assert.equal((await rank(a,'general'))[0].mine,true)
   for(const field of [myId,eth.address,sol.address])assert.ok(!JSON.stringify(publicRows).includes(field))
-  assert.equal((await rank(a,'team')).length,0)
+  await a('ranking',{mode:'team'},400)
+  await a('ranking',{mode:'general',page:-1},400)
   await a('ranking',{mode:'other'},400)
   await sql("UPDATE players SET provider='google',label=? WHERE id=?",process.env.ADMIN_GOOGLE_EMAIL,(await a('me')).user.id)
   assert.equal((await a('admin',{page:0,view:'players'})).rows.length,2)
@@ -125,9 +126,9 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
   await assert.rejects(sql('UPDATE runs SET distance=NULL WHERE id=?',run.id))
   assert.equal((await a('admin',{page:0,view:'runs'})).rows[0].cash,saved.cash)
   await sql("INSERT INTO runs(id,player,mode,seed,started,finished,cash,distance,hits,bumps,seconds) VALUES ('r1',?,'team',1,1,10001,55000,123,3,2,10),('r2',?,'team',2,1,10002,15000,110,1,2,10)",myId,myId)
-  const multi=await rank(a,'team')
+  const multi=await rank(a,'general')
   assert.equal(multi.length,1)
-  assert.equal(multi[0].cash,55000)
+  assert.equal(multi[0].cash,Math.max(55000,saved.cash))
   const otherId=(await b('me')).user.id
   await sql("INSERT INTO team_entries VALUES ('r1','first',2),('r2','second',2)")
   assert.deepEqual(await rank(a,'squads'),[])
@@ -140,6 +141,8 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
   assert.equal(teams.length,1)
   assert.equal(teams[0].cash,75000)
   assert.equal(teams[0].members,2)
+  assert.equal((await b('ranking',{mode:'squads'})).players,2)
+  assert.equal((await a('ranking',{mode:'general'})).total,2)
   assert.equal(teams[0].mine,true)
   assert.equal((await rank(anon,'squads'))[0].mine,false)
   assert.ok(!JSON.stringify(teams).includes(myId))
@@ -152,6 +155,28 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
   assert.equal((await a('admin',{view:'airdrop'})).rows.length,1)
   await a('logout')
   await a('history',{},401)
+})
+test('general leaderboard pages all runners and keeps tied ranks across the boundary',async()=>{
+  const a=browser()
+  await transact(async q=>{
+    for(let i=0;i<53;i++){
+      const id='page-fixture-'+i
+      await q("INSERT INTO players VALUES (?,'google',?,?,1,1)",id,id,id+'@example.com')
+      await q("INSERT INTO runs(id,player,mode,seed,started,finished,cash,distance,hits,bumps,seconds) VALUES (?,?,?,1,1,10001,5000000,123,3,2,10)",id,id,i%2?'team':'solo')
+    }
+  })
+  try{
+    const first=await a('ranking',{mode:'general'})
+    const next=await a('ranking',{mode:'general',page:1})
+    assert.equal(first.rows.length,50)
+    assert.equal(first.total,50+next.rows.length)
+    assert.equal(first.rows.at(-1).rank,next.rows[0].rank)
+    assert.equal(new Set([...first.rows,...next.rows].map(r=>r.name)).size,first.total)
+    assert.ok(!JSON.stringify(next).includes('page-fixture'))
+  }finally{
+    await sql("DELETE FROM runs WHERE player LIKE 'page-fixture-%'")
+    await sql("DELETE FROM players WHERE id LIKE 'page-fixture-%'")
+  }
 })
 test('Google ID tokens require verified email, correct issuer, audience, freshness and nonce',async()=>{
   const {privateKey,publicKey}=await generateKeyPair('RS256')

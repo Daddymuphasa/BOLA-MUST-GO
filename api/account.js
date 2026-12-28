@@ -43,10 +43,14 @@ async function limit(req,type,ipMax,accountMax,account){
 async function handle(req,res){
   const body=await read(req),op=body.op
   if(op==='ranking'){
-    check(['solo','team','squads'].includes(body.mode))
+    check(['general','squads'].includes(body.mode))
+    const page=body.page??0
+    check(Number.isSafeInteger(page)&&page>=0&&page<1000000)
+    const start=page*50
     await limit(req,'ranking',240)
     const viewer=await session(req)
     if(body.mode==='squads'){
+      const [participation]=await sql("SELECT count(DISTINCT player) AS total FROM runs WHERE mode='team' AND finished IS NOT NULL")
       const top=await sql(`WITH matches AS (
         SELECT e.match_id,string_agg(r.player,',' ORDER BY r.player) AS roster,
           count(*) AS members,sum(r.cash) AS cash,sum(r.hits) AS hits,max(r.finished) AS finished,
@@ -59,24 +63,24 @@ async function handle(req,res){
         SELECT *,row_number() OVER (PARTITION BY roster ORDER BY cash DESC,finished,match_id) AS attempt FROM matches
       ), ranked AS (
         SELECT *,rank() OVER (ORDER BY cash DESC) AS position,
-          row_number() OVER (ORDER BY cash DESC,finished,match_id) AS place FROM attempts WHERE attempt=1
-      ) SELECT roster,members,hits,cash,mine,position FROM ranked
-        WHERE place<=100 OR mine=1 ORDER BY place LIMIT 101`,viewer?.id||'')
-      return {rows:top.map(r=>({name:'Team '+hash('team:'+r.roster).slice(0,8).toUpperCase(),
-        members:Number(r.members),mine:Number(r.mine)===1,rank:Number(r.position),cash:Number(r.cash),hits:Number(r.hits)}))}
+          count(*) OVER () AS total,row_number() OVER (ORDER BY cash DESC,finished,match_id) AS place FROM attempts WHERE attempt=1
+      ) SELECT * FROM ranked WHERE place BETWEEN ? AND ? OR place=(SELECT min(place) FROM ranked WHERE mine=1)
+        ORDER BY place`,viewer?.id||'',start+1,start+50)
+      return standings(top,start,r=>({name:'Team '+hash('team:'+r.roster).slice(0,8).toUpperCase(),
+        members:Number(r.members),mine:Number(r.mine)===1}),Number(participation.total))
     }
     const top=await sql(`WITH personal AS (
       SELECT player,cash,hits,distance,finished,
         row_number() OVER (PARTITION BY player ORDER BY cash DESC,finished,id) AS attempt
-      FROM runs WHERE finished IS NOT NULL AND mode=?
+      FROM runs WHERE finished IS NOT NULL
     ), ranked AS (
       SELECT *,rank() OVER (ORDER BY cash DESC) AS position,
-        row_number() OVER (ORDER BY cash DESC,finished,player) AS place
+        count(*) OVER () AS total,row_number() OVER (ORDER BY cash DESC,finished,player) AS place
       FROM personal WHERE attempt=1
-    ) SELECT player,cash,hits,distance,position,place FROM ranked
-      WHERE place<=100 OR player=? ORDER BY place`,body.mode,viewer?.id||'')
-    return {rows:top.map(r=>({name:'Runner '+hash('runner:'+r.player).slice(0,8).toUpperCase(),
-      mine:r.player===viewer?.id,rank:Number(r.position),cash:Number(r.cash),hits:r.hits,distance:r.distance}))}
+    ) SELECT * FROM ranked
+      WHERE place BETWEEN ? AND ? OR player=? ORDER BY place`,start+1,start+50,viewer?.id||'')
+    return standings(top,start,r=>({name:'Runner '+hash('runner:'+r.player).slice(0,8).toUpperCase(),
+      mine:r.player===viewer?.id,distance:Number(r.distance)}))
   }
   if(op==='me')return {user:await session(req),google:process.env.GOOGLE_CLIENT_ID||null}
   if(op==='logout'){await logout(req,res);return {ok:true}}
@@ -148,6 +152,16 @@ async function handle(req,res){
   const rows=await sql('SELECT p.label,p.provider,'+fields+' FROM runs r JOIN players p ON p.id=r.player WHERE finished IS NOT NULL'+(player?' AND p.id=?':'')+' ORDER BY finished DESC,r.id LIMIT 26 OFFSET ?',...player?[player]:[],body.page*25)
   const [summary]=player?await sql('SELECT * FROM player_summary WHERE id=?',player):[]
   return {stats,rows,summary}
+}
+function standings(top,start,describe,players){
+  const rows=[]
+  let mine=null
+  for(const r of top){
+    const entry={...describe(r),rank:Number(r.position),cash:Number(r.cash),hits:Number(r.hits)}
+    if(entry.mine&&!mine)mine=entry
+    if(Number(r.place)>start&&Number(r.place)<=start+50)rows.push(entry)
+  }
+  return {rows,mine,players,total:Number(top[0]?.total||0)}
 }
 export default async function account(req,res){
   res.setHeader('Cache-Control','private, no-store')

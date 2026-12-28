@@ -350,3 +350,50 @@ body:has(#opening.countdown) #call{top:68%;font-size:min(20vw,15vh)}
 @media(max-height:640px) and (orientation:landscape){#chooseCity strong.long{font-size:16px}}
 @media(max-height:860px){#panel .placeRow{margin-top:5px;padding:5px 8px;gap:10px;font-size:21px}#panel .goalHint{font-size:14px}#panel .placeRow span span{font-size:13px}}
 @media(orientation:landscape) and (max-height:520px){#panel:has(.goalHint){width:min(720px,94vw)}#inside:has(.goalHint){display:grid;grid-template-columns:1fr 1fr;gap:6px}#inside:has(.goalHint) :is(h2,.goalHint){grid-column:1/-1;margin:0}#inside:has(.goalHint) button{margin:0;height:100%}}
+
+/* Leave the city and the dancing chief visible beside the results. */
+body:has(#panel.finish) #fm{display:none}
+#panel.finish{margin:auto 5vw auto auto;width:min(440px,44vw);max-height:94dvh;padding:clamp(16px,3vh,30px);border:0;border-top:6px solid #ffce22;background:#05191bf7;box-shadow:0 7px 0 #020b0e,0 16px 70px #00131260}
+#panel.finish::backdrop{background:linear-gradient(95deg,#07152415 20%,#04161d38 47%,#05171cdc 90%);backdrop-filter:none}
+#panel.finish h2{color:#ffdc32;font-size:clamp(45px,8vh,78px);text-shadow:2px 3px #bc3d1c,4px 6px #030e12;margin:0 auto 15px}
+.finish .tally{background:none;border:0;padding:0;margin:0}
+.finish .tally strong{color:#7df0bb;font-size:clamp(30px,5vh,48px)}
+.finish .stats{border-block:1px dashed #6ba89777;padding:10px 0;margin:10px 0}
+#saveNote{color:#92e7c2;font-size:14px;margin-top:8px}
+.finishLinks{display:flex;align-items:center;justify-content:space-between}
+.finishLinks a,#panel .finishLinks button{display:inline-flex;align-items:center;width:auto;height:42px;padding:0;border:none;background:none;box-shadow:none;margin:0;font:18px Cond;text-decoration:none;text-transform:uppercase;letter-spacing:1px;color:#ffdd56}
+#panel.finish #inside>button{margin-top:7px;min-height:44px}
+#panel.finish #inside>button:last-child{background:none;border:0;box-shadow:none;font:20px Cond;text-transform:uppercase;height:40px}
+@media(max-aspect-ratio:9/10){
+ #panel.finish{width:min(94vw,480px);max-height:57dvh;margin:auto auto max(10px,env(safe-area-inset-bottom));padding:12px 18px}
+ #panel.finish::backdrop{background:linear-gradient(0deg,#031822 25%,#03182200 65%)}
+ #panel.finish h2{font-size:clamp(34px,6dvh,60px);margin-bottom:9px}
+ .finish .stats{padding:5px 0;margin:6px 0}
+ .finish .stats b{font-size:19px}
+ .finish .runnerScore{display:inline-flex;justify-content:center;gap:6px;width:50%;font-size:13px;margin:2px 0}
+}
+@media(max-height:700px){
+ #panel.finish{padding:10px 14px}
+ #panel.finish h2{font-size:36px;margin-bottom:8px}
+ .finish .stats{padding:4px 0;margin:4px 0}
+ .finish .stats b{font-size:17px}
+ .finish .tally p{margin:2px 0}
+ #panel.finish #inside>button{height:42px;min-height:40px;margin-top:3px}
+}
+@media(max-height:700px){
+ .finish .runnerScore{display:inline-flex;justify-content:center;gap:6px;width:50%;font-size:13px;margin:2px 0}
+ #panel.finish .finishLinks :is(button,a){height:35px;font-size:16px}
+}
+@media(max-aspect-ratio:9/10) and (max-height:700px), (max-height:440px){
+ #panel.finish #inside{display:grid;grid-template-columns:1fr 1fr;column-gap:7px}
+ #panel.finish #inside>*{grid-column:1/-1}
+ #panel.finish #inside>.runnerScore,#panel.finish #inside>button{grid-column:auto;width:100%}
+ #panel.finish #inside>button{font-size:18px;padding:0 6px}
+ #panel.finish #inside>button:nth-of-type(3){grid-column:1/-1}
+ .finish .stats span{font-size:13px}
+ .finish .tally p{font-size:12px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #panel.finish[open]{animation:scoreIn .32s ease-out}
+ @keyframes scoreIn{from{transform:translateY(25px);opacity:0}}
+}

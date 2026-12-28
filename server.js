@@ -63,6 +63,35 @@ function noteFailedJoin(req){
   fails.count++
 }
 function send(c,data){if(c.readyState===1&&c.bufferedAmount<65536)c.send(JSON.stringify(data))}
+const rounded=n=>Math.round(n*1000)/1000
+// Never report a cooldown as ready one tick before act() will accept it.
+const timer=n=>Math.ceil(n*1000)/1000
+export function snapshot(s){
+  // Keep the full precision for collisions and verified saves. Never send
+  // scheduling/RNG state or long floating point tails to the renderer.
+  const {next,turn,nextRice,throws,nextTalk,talkSeed,serial,...state}=s
+  state.d=rounded(s.d)
+  state.t=rounded(s.t)
+  state.speed=rounded(s.speed)
+  state.players=s.players.map(p=>({
+    id:p.id,ack:p.ack||0,d:rounded(p.d),speed:rounded(p.speed),stride:rounded(p.stride),
+    x:rounded(p.x),lane:p.lane,jump:timer(p.jump),item:p.item,cool:timer(p.cool),
+    stun:timer(p.stun),boost:timer(p.boost),slow:timer(p.slow),recover:timer(p.recover),
+    score:p.score,hits:p.hits,bumps:p.bumps,fallen:p.fallen,fallTime:p.fallTime,
+    shot:p.shot||undefined,crash:p.crash,result:p.result&&{t:p.result.t,amount:p.result.amount},
+    talkHits:p.talkHits,replyUntil:p.replyUntil,doubleUntil:p.doubleUntil
+  }))
+  return JSON.stringify({kind:'state',s:state})
+}
+function broadcast(r){
+  const packet=snapshot(r.s)
+  for(const c of r.members){
+    if(c.readyState!==1)continue
+    // Drop stale intermediate frames for a slow peer. A final frame is
+    // required even when there will never be another snapshot.
+    if(c.bufferedAmount<8192||r.s.end)c.send(packet)
+  }
+}
 function lobby(r){
   r.members.forEach((c,i)=>send(c,{kind:'lobby',id:c.id,code:r.code,city:r.city,host:i===0,ready:r.members.filter((m,j)=>!j||m.ready).map(m=>m.id),ids:r.members.map(m=>m.id)}))
 }
@@ -111,7 +140,9 @@ wss.on('connection',(c,req)=>{
       room.expected=room.members.length
       for(const member of room.members)member.started=true
     }else if(m.kind==='act'&&room.s&&actions.includes(m.key)){
-      act(room.s,room.s.players.find(p=>p.id===c.id),m.key)
+      const p=room.s.players.find(p=>p.id===c.id)
+      act(room.s,p,m.key)
+      if(p&&Number.isSafeInteger(m.seq)&&m.seq>0)p.ack=m.seq
     }
   })
   c.on('close',()=>{
@@ -151,9 +182,11 @@ async function saveRoom(c,r,p){
   }catch{send(c,{kind:'unsaved'})}
 }
 let last=performance.now(),frame=0
+const updates=new Set()
 setInterval(()=>{
   const now=performance.now()
   last=Math.max(last,now-200)
+  updates.clear()
   while(now-last>=1000/60){
     last+=1000/60;frame++
     for(const r of rooms.values())if(r.s&&!r.s.end){
@@ -162,9 +195,10 @@ setInterval(()=>{
         const p=r.s.players.find(p=>p.id===c.id)
         if(!c.saving&&p&&(p.fallen||r.s.end))saveRoom(c,r,p)
       }
-      if(frame%3===0||r.s.end)for(const c of r.members)send(c,{kind:'state',s:r.s})
+      if(frame%3===0||r.s.end)updates.add(r)
     }
   }
+  for(const r of updates)broadcast(r)
 },8).unref()
 export default app
 if(!process.env.VERCEL&&process.env.NODE_ENV!=='test'){

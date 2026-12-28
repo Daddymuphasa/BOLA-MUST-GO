@@ -1,6 +1,7 @@
 import {dialogue} from './taunts.js'
 import {api} from './client.js'
 import {swipeControls} from './gestures.js'
+import {motion} from './room-motion.js'
 import {radio} from './radio.js'
 import {cities,validCity,citySeed,cityRange,cityOf,cityGoal} from './cities.js'
 import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,rideHits,impact,power,grabTime} from './sim.js'
@@ -15,11 +16,59 @@ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const panel=$('panel'),canvas=document.createElement('canvas')
 document.body.prepend(canvas)
 canvas.hidden=true
-let s,road,id=1,ws,draw,playing=false,paused=false,muted=false,audio,last,lag,stamp,notice=0,previous={},raf
+let s,road,id=1,ws,draw,playing=false,paused=false,muted=false,audio,last,lag,network,notice=0,previous={},raf
 const amount=n=>'₦'+(n*1000).toLocaleString('en-US')
 let best=Number(localStorage.bolaBest)||0
 let selected=Number(localStorage.bolaRunner)||0,viewing=false,castId=0,angle=0
 let bank,demoHit,demoIndex=0,serial=0,endDelay=0,lastGrab=0
+let finale,trackBuffer
+function loadDance(){
+  if(audio&&!muted)trackBuffer??=fetch('/lagos.mp3').then(r=>r.arrayBuffer()).then(b=>audio.decodeAudioData(b))
+    .catch(()=>{trackBuffer=null})
+}
+function endFinale(){
+  if(!finale)return
+  cancelAnimationFrame(raf)
+  finale.source?.stop()
+  finale.resume()
+  finale=null
+  panel.classList.remove('finish')
+}
+function startFinale(){
+  $('hud').hidden=true
+  bank?.stop()
+  panel.classList.add('finish')
+  panel.querySelector('button.primary')?.focus({preventScroll:true})
+  panel.scrollTop=0
+  const stacked=matchMedia('(max-aspect-ratio: 9/10)')
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  const stage=finale={start:performance.now(),resume:radio.pauseForIntro()}
+  const button=$('finishAudio')
+  async function music(){
+    stage.source?.stop();stage.source=null
+    button.textContent=muted?'Sound off':'Sound on'
+    button.setAttribute('aria-pressed',String(!muted))
+    if(muted||!audio)return
+    loadDance()
+    const buffer=await trackBuffer
+    if(!buffer||muted||stage!==finale||stage.source)return
+    const source=stage.source=audio.createBufferSource(),gain=audio.createGain()
+    source.buffer=buffer;source.loop=true
+    gain.gain.value=.42
+    source.connect(gain).connect(audio.destination)
+    stage.clock=audio.currentTime
+    source.start()
+  }
+  button.onclick=()=>{$('audio').click();music()}
+  music()
+  function display(now){
+    if(stage!==finale)return
+    const seconds=stage.source?audio.currentTime-stage.clock:(now-stage.start)/1000
+    draw.finale(reduced.matches?.37:seconds*108/60,s.d,stacked.matches)
+    if(!reduced.matches)raf=requestAnimationFrame(display)
+  }
+  display(performance.now())
+}
 const items=Object.keys(power)
 function enableAudio(){
   if(muted||!window.AudioContext)return
@@ -72,6 +121,7 @@ $('audio').onclick=()=>{
   $('audio').querySelector('use').setAttribute('href',muted?'#silent':'#sound');beep(330,690)
 }
 function modal(title,html,buttons){
+  endFinale()
   $('inside').innerHTML='<h2 id="dialogTitle">'+title+'</h2>'+html
   buttons.forEach(([label,action,style])=>{
     const b=document.createElement('button');b.textContent=label;b.onclick=action;b.className=style||'';b.disabled=!action
@@ -80,6 +130,7 @@ function modal(title,html,buttons){
   if(!panel.open)panel.showModal()
 }
 function home(){
+  endFinale()
   attempt++
   bank?.stop();$('burst').hidden=true
   viewing=false;$('viewer').hidden=true
@@ -167,6 +218,7 @@ function playIntro(){
   })
 }
 async function prepare(next,withIntro=false){
+  endFinale()
   if(!withIntro)beep(290,640)
   if(!draw)modal('Loading '+cities[cityId].name+'…','',[])
   const intro=withIntro?playIntro():null
@@ -273,11 +325,16 @@ function connect(code){
     }
     if(m.kind==='state'){
       if(!playing)begin(m.s)
-      else{s=m.s;stamp=performance.now()}
+      else{
+        s=m.s
+        network.accept(s,performance.now())
+        road.extend(s.d)
+      }
     }
   }
 }
 function begin(state){
+  loadDance()
   const index=cityOf(state.seed),city=cities[index]
   $('call').dataset.city=city.name+' · '+cityGoal(index)+' m ★'
   recording=null;frames=0
@@ -291,7 +348,11 @@ function begin(state){
   $('standings').hidden=!ws
   $('standings').textContent=''
   $('track').max=upgradeCash
-  last=stamp=performance.now()
+  last=performance.now()
+  if(ws){
+    network=motion(id)
+    network.accept(s,last)
+  }
   raf=requestAnimationFrame(loop)
 }
 function stop(){
@@ -331,7 +392,7 @@ function renderTaunt(p){
 }
 function input(key){
   if(!playing||panel.open||s.t<0)return
-  if(ws){if(ws.readyState===1)ws.send(JSON.stringify({kind:'act',key}))}
+  if(ws){if(ws.readyState===1)ws.send(JSON.stringify(network.input(s,key)))}
   else{
     if(recording&&!s.end){
       if(recording.inputs.length>=18000)recording=null
@@ -416,17 +477,16 @@ function loop(now){
       lag-=dt
     }
   }
-  if(ws)road.extend(s.d)
   radio.update(s);const p=s.players.find(r=>r.id===id)
-  if(ws&&s.t>=0){
+  if(ws&&s.t>=0&&(previous.cash!==s.cash||previous.runners!==s.players.length||previous.stateTime<0)){
     const board=s.players.slice().sort((a,b)=>b.score-a.score||a.id-b.id)
     const standings=board.map((r,i)=>(i+1)+'. '+(r===p?'YOU':'P'+r.id)+'  '+amount(r.score)).join('\n')
     if($('standings').textContent!==standings)$('standings').textContent=standings
   }
   renderTaunt(p)
   if(s.end)endDelay+=elapsed
-  const extra=s.end?endDelay:ws?Math.max(0,Math.min(.08,(now-stamp)/1000)):lag
-  const spot=draw(s,road,id,s.t+extra,s.d,elapsed,selected)
+  const extra=s.end?endDelay:ws?network.time(s,now,elapsed)-s.t:lag
+  const spot=draw(s,road,id,s.t+extra,s.d,elapsed,ws?null:selected)
   for(const hit of s.drops){
     if(hit.seq>serial){
       serial=hit.seq
@@ -490,7 +550,7 @@ function loop(now){
     if(cityBest(route)<goal)localStorage.setItem('bolaDistance'+route,goal)
     if(cityId===route)selectCity(cityId)
   }
-  previous={...p,armor:s.armor,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
+  previous={...p,stateTime:s.t,runners:s.players.length,armor:s.armor,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
   if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
   writeHud('throw',p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit')
   const opacity=p.cool>0?'0.64':'1'
@@ -515,29 +575,30 @@ function loop(now){
     beep(s.end==='won'?350:240,s.end==='won'?1080:55,.45)
     modal(p.fallen?'Game over!':s.end==='won'?'Cash recovered!':'He got away!',
       `<div class="tally">
-        <small>${cities[cityOf(s.seed)].name} · ${s.players.length>1?'Team recovery':'Cash recovered'}</small>
+        <small>${cities[cityOf(s.seed)].name} · ${team?(s.end?'Team total':'Team cash so far'):'Cash recovered'}</small>
         <strong>${amount(s.cash)}</strong>
-        <p>${p.d>=goal?'★ City cleared!':Math.floor(p.d)+' / '+goal+' m for a star'} · He grabbed back ${amount(s.snatched)}</p>
+        <p>${p.d>=goal?'★ City cleared!':Math.floor(p.d)+' / '+goal+' m for a star'}${s.snatched?' · He grabbed back '+amount(s.snatched):''}</p>
       </div>
       <div class="stats">
         <span><b>${Math.floor(p.d)} m</b>Distance</span>
         <span><b>${p.hits}</b>Hits</span>
         <span><b>${p.bumps}/2</b>Collisions</span>
       </div>`+
-      (s.players.length>1?s.players.slice().sort((a,b)=>b.score-a.score).map(r=>
-        '<div class="runnerScore"><span>Runner '+r.id+(r===p?' (you)':'')+'</span><b>'+amount(r.score)+'</b></div>').join(''):''),
+      (team?s.players.slice().sort((a,b)=>b.score-a.score).map(r=>
+        '<div class="runnerScore"><span>'+(r===p?'You':'P'+r.id)+'</span><b>'+amount(r.score)+'</b></div>').join(''):'')+
+      '<div id="saveNote" role="status"></div><div class="finishLinks"><a href="/ranks.html#'+(team?'squads':'general')+'">Leaderboard ↗</a><button id="finishAudio" aria-label="Toggle sound"></button></div>',
       [[team?'Multiplayer':'Run again',team?()=>multiplayer():solo,'primary'],
        ...(!team&&p.d>=goal?[['Next · '+cities[nextCity].name,()=>{selectCity(nextCity);solo()},'green']]:[]),['Main menu',home]])
+    startFinale()
     if(sock){
-      const notice=document.createElement('p')
-      $('inside').append(notice)
+      const notice=$('saveNote')
       notice.textContent=profile?'Saving team result…':'Sign in to save this team result.'
       let timer
       const finishSave=m=>{
         if(m.kind!=='saved'&&m.kind!=='unsaved')return
         clearTimeout(timer)
         sock.onclose=null
-        if(m.kind==='saved')notice.textContent='Team result saved.'
+        if(m.kind==='saved')notice.textContent='Your multiplayer score is saved.'
         else if(profile||m.reason!=='session')notice.textContent=m.reason==='session'?'Could not save · sign in again to keep this result.':'Could not save team result.'
         sock.close()
       }
@@ -552,8 +613,7 @@ function loop(now){
       }
     }
     if(profile&&!team){
-      const notice=document.createElement('p')
-      $('inside').append(notice)
+      const notice=$('saveNote')
       notice.textContent=recording?'Verifying run…':'Offline run · saved on this device only'
       if(recording)api('finish',{...recording,frames})
         .then(({cash})=>notice.textContent='Verified · ₦'+Number(cash).toLocaleString('en-US'))
