@@ -1,4 +1,4 @@
-import {taunts} from './taunts.js'
+import {taunts,updateTaunt} from './taunts.js'
 import {power} from './sim.js'
 export const hitDuration=.44
 
@@ -108,11 +108,20 @@ export function soundBank(ctx){
   }
   fetch('/reaction.wav').then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
     .then(clip=>bank.voice=clip).catch(e=>console.warn('Reaction could not load',e))
-  const clips=new Map()
-  for(const file of new Set(taunts.flatMap(q=>[q.file,q.replyFile,q.alternate?.replyFile]))){
-    if(file)fetch('/'+file).then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
-      .then(clip=>clips.set(file,clip)).catch(e=>console.warn('Could not load',file,e))
+  const clips=new Map(),pending=new Set(),failed=new Map()
+  async function load(file){
+    if(!file||clips.has(file)||pending.has(file)||failed.get(file)>Date.now())return
+    pending.add(file)
+    try{
+      const response=await fetch('/'+file,{signal:AbortSignal.timeout(12000)})
+      if(!response.ok)throw Error('Audio unavailable')
+      const clip=await ctx.decodeAudioData(await response.arrayBuffer())
+      if(clips.size>=6)clips.delete(clips.keys().next().value)
+      clips.set(file,clip)
+    }catch{failed.set(file,Date.now()+15000)}
+    finally{pending.delete(file)}
   }
+  let prepared
   let speaker
   function stopTalk(){speaker?.stop();speaker=null}
   let voiceAt=-1,previousHit=-1
@@ -124,10 +133,21 @@ export function soundBank(ctx){
     src.start(ctx.currentTime+delay)
   }
   return {
+    prepare(s){
+      if(!Number.isFinite(s.nextTalk)||s.nextTalk-s.t>7||prepared===s.nextTalk)return
+      prepared=s.nextTalk
+      // Predict one line without consuming the simulation's replay state.
+      const copy={...s,t:s.nextTalk,players:[],talkPool:s.talkPool?.slice()}
+      updateTaunt(copy)
+      const line=taunts[copy.talk.index]
+      load(line.file)
+      load(copy.talk.alternate?line.alternate.replyFile:line.replyFile)
+    },
     stopTalk,
     talk(file,offset){
       const clip=clips.get(file)
-      if(!clip||offset>=clip.duration)return false
+      if(!clip){load(file);return false}
+      if(offset>=clip.duration)return false
       if(speaker?.buffer!==clip){
         stopTalk()
         speaker=ctx.createBufferSource()

@@ -389,6 +389,7 @@ $('pause').onclick=stop
 panel.oncancel=e=>{e.preventDefault();playing?resume():home()}
 document.onvisibilitychange=()=>{if(document.hidden&&!ws)stop()}
 function renderTaunt(p){
+  if(!muted)bank?.prepare(s)
   const card=$('taunt'),talk=s.talk
   const speaking=talk&&s.t<talk.end&&!s.end&&!p.fallen
   const boosted=p.doubleUntil>s.t
