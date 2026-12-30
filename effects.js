@@ -1,4 +1,4 @@
-import {taunts,updateTaunt} from './taunts.js'
+import {taunts,updateTaunt,reactions} from './taunts.js'
 import {power} from './sim.js'
 export const hitDuration=.44
 
@@ -99,32 +99,37 @@ export function foley(type,rate=32000){
 export function soundBank(ctx){
   const bank={},bus=ctx.createGain(),active=new Set()
   const limit=ctx.createDynamicsCompressor()
-  limit.threshold.value=-7;limit.ratio.value=8;limit.attack.value=.002;limit.release.value=.12
+  limit.threshold.value=-6;limit.knee.value=6;limit.ratio.value=8;limit.attack.value=.002;limit.release.value=.12
   bus.connect(limit).connect(ctx.destination)
+  // Keep the dialogue intelligible on small speakers without boosting the impacts.
+  const speech=ctx.createGain(),lowCut=ctx.createBiquadFilter(),presence=ctx.createBiquadFilter()
+  lowCut.type='highpass';lowCut.frequency.value=90
+  presence.type='peaking';presence.frequency.value=2600;presence.Q.value=.85;presence.gain.value=2.5
+  speech.connect(lowCut).connect(presence).connect(bus)
   for(const type of [...Object.keys(power),'Snatch','Dash','Rice','Bus','Fence','Trip','Step','Motor']){
     const samples=foley(type)
     bank[type]=ctx.createBuffer(1,samples.length,32000)
     bank[type].copyToChannel(samples,0)
   }
-  fetch('/reaction.wav').then(r=>r.arrayBuffer()).then(data=>ctx.decodeAudioData(data))
-    .then(clip=>bank.voice=clip).catch(e=>console.warn('Reaction could not load',e))
   const clips=new Map(),pending=new Set(),failed=new Map()
   async function load(file){
-    if(!file||clips.has(file)||pending.has(file)||failed.get(file)>Date.now())return
+    if(!file||bank[file]||clips.has(file)||pending.has(file)||failed.get(file)>Date.now())return
     pending.add(file)
     try{
-      const response=await fetch('/'+file,{signal:AbortSignal.timeout(12000)})
+      const response=await fetch('/'+file,{signal:globalThis.AbortSignal?.timeout?.(12000)})
       if(!response.ok)throw Error('Audio unavailable')
       const clip=await ctx.decodeAudioData(await response.arrayBuffer())
+      if(reactions.includes(file)){bank[file]=clip;return}
       if(clips.size>=6)clips.delete(clips.keys().next().value)
       clips.set(file,clip)
     }catch{failed.set(file,Date.now()+15000)}
     finally{pending.delete(file)}
   }
+  reactions.forEach(load)
   let prepared
-  let speaker
-  function stopTalk(){speaker?.stop();speaker=null}
-  let voiceAt=-1,previousHit=-1
+  let speaker,replying=false
+  function stopTalk(){speaker?.stop();speaker=null;replying=false}
+  let voiceEnd=0,previousHit=-1,variation=0
   function play(key,volume,delay=0){
     if(!bank[key])return
     const src=ctx.createBufferSource(),gain=ctx.createGain()
@@ -144,28 +149,47 @@ export function soundBank(ctx){
       load(copy.talk.alternate?line.alternate.replyFile:line.replyFile)
     },
     stopTalk,
-    talk(file,offset){
+    talk(file,offset,reply=false){
       const clip=clips.get(file)
       if(!clip){load(file);return false}
       if(offset>=clip.duration)return false
       if(speaker?.buffer!==clip){
         stopTalk()
+        replying=reply
         speaker=ctx.createBufferSource()
         speaker.buffer=clip
-        speaker.connect(bus)
+        speaker.connect(speech)
         speaker.start(0,offset)
       }
       return true
     },
+    get speaking(){return !!speaker||ctx.currentTime<voiceEnd},
     hit(type){
       const now=ctx.currentTime
-      play(type,(now-previousHit<.07?.19:.4)*(type==='Spit'?.8:1))
+      play(type,(now-previousHit<.07?.13:.31)*(type==='Spit'?.8:1))
       previousHit=now
-      if(!speaker&&now-voiceAt>.55&&bank.voice){play('voice',.78);voiceAt=now}
+      if(now<voiceEnd)return
+      // Leave the initial crack clear. Several simultaneous hits share one shout.
+      const next=reactions[variation++%reactions.length]
+      if(!bank[next])load(next)
+      const voice=bank[next]?next:reactions.find(file=>bank[file])
+      if(!voice)return
+      play(voice,replying?.36:.92,.035)
+      voiceEnd=now+.035+bank[voice].duration
+      if(!replying){
+        speech.gain.cancelScheduledValues(now)
+        speech.gain.setTargetAtTime(.42,now,.018)
+        speech.gain.setTargetAtTime(1,voiceEnd-.09,.035)
+      }
     },
     cue(type,volume=.45){play(type,volume)},
     grab(){play('Snatch',.55)},
-    stop(){stopTalk();for(const src of active)src.stop();voiceAt=previousHit=-1}
+    stop(){
+      stopTalk();for(const src of active)src.stop()
+      speech.gain.cancelScheduledValues(ctx.currentTime)
+      speech.gain.setValueAtTime(1,ctx.currentTime)
+      voiceEnd=0;previousHit=-1
+    }
   }
 }
 

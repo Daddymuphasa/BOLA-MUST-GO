@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {create,track,tick,act,power,chaseSpeed,drivingLane} from './sim.js'
 import {foley} from './effects.js'
-import {taunts,dialogue,boostSeconds,updateTaunt} from './taunts.js'
+import {taunts,dialogue,boostSeconds,replyDelay,updateTaunt} from './taunts.js'
 
 test('speech cycles shuffle all recordings without repeats and replay by seed',()=>{
   function order(seed){
@@ -43,12 +43,13 @@ test('city seeds keep legacy Lagos runs and reproduce five distinct, traversable
   }
   assert.equal(layouts.size,5)
 })
-test('recorded challenges have timed captions and an immediate comeback without restarting the quote',()=>{
+test('recorded challenges leave room for the hit cry before the comeback and never restart',()=>{
   for(const [index,q] of taunts.entries()){
     assert.ok(statSync(new URL(q.file,import.meta.url)).size>0)
     const talk={index,start:0,end:q.seconds}
     assert.equal(q.captions[0][0],0)
     const early=1+boostSeconds
+    const start=1+replyDelay
     for(const [at,line] of q.captions){
       assert.ok(at<q.seconds)
       assert.deepEqual(dialogue(talk,0,at),{file:q.file,offset:at,line})
@@ -58,13 +59,14 @@ test('recorded challenges have timed captions and an immediate comeback without 
     if(q.alternate){
       const alt={...talk,alternate:true}
       assert.ok(statSync(new URL(q.alternate.replyFile,import.meta.url)).size>0)
-      assert.equal(dialogue(alt,early,1).file,q.alternate.replyFile)
-      assert.equal(dialogue(alt,early,1+q.alternate.replySeconds+.01).line,'')
+      assert.equal(dialogue(alt,early,start).file,q.alternate.replyFile)
+      assert.equal(dialogue(alt,early,start+q.alternate.replySeconds+.01).line,'')
     }
-    assert.deepEqual(dialogue(talk,early,1),{file:q.replyFile,offset:0,line:q.reply})
-    assert.deepEqual(dialogue(talk,early,1+q.replySeconds+.01),{line:''})
+    assert.deepEqual(dialogue(talk,early,1),{line:'Yé!'})
+    assert.deepEqual(dialogue(talk,early,start),{file:q.replyFile,offset:0,line:q.reply})
+    assert.deepEqual(dialogue(talk,early,start+q.replySeconds+.01),{line:''})
     const late=talk.end+1
-    assert.equal(dialogue(talk,late+boostSeconds,late+.1).line,q.reply)
+    assert.equal(dialogue(talk,late+boostSeconds,late+replyDelay+.1).line,q.reply)
     assert.equal(dialogue(talk,early,early).line,'')
   }
 })

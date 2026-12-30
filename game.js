@@ -394,7 +394,7 @@ function stop(){
   if(!playing||panel.open||s.end)return
   gestures.cancel()
   paused=!ws
-  if(paused){cancelAnimationFrame(raf);soundtrack.phase('paused');bank?.stopTalk();radio.duck(false)}
+  if(paused){cancelAnimationFrame(raf);soundtrack.phase('paused');bank?.stop();radio.duck(false)}
   const index=cityOf(s.seed)
   modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'<p>'+cities[index].name+' · '+cities[index].route+'<br>'+Math.floor(s.players[0].d)+' / '+cityGoal(index)+' m ★</p>',[
     ['Continue',resume,'primary'],
@@ -415,10 +415,8 @@ function renderTaunt(p){
   const speaking=talk&&s.t<talk.end&&!s.end&&!p.fallen
   const boosted=p.doubleUntil>s.t
   const speech=talk&&!s.end&&!p.fallen?dialogue(talk,p.doubleUntil,s.t):null
-  const audible=!!(speech?.file&&!muted&&bank?.talk(speech.file,speech.offset))
+  const audible=!!(speech?.file&&!muted&&bank?.talk(speech.file,speech.offset,boosted))
   if(!audible)bank?.stopTalk()
-  soundtrack.duck(audible)
-  radio.duck(audible)
   const hide=!!(s.end||p.fallen||!talk||!(speaking||boosted))
   if(card.hidden!==hide)card.hidden=hide
   if(card.hidden){card.classList.remove('boosted');return}
@@ -530,7 +528,7 @@ function loop(now){
   for(const hit of s.drops){
     if(hit.seq>serial){
       serial=hit.seq
-      if(!muted){soundtrack.hit();bank?.hit(hit.type)}
+      if(!muted)bank?.hit(hit.type)
       $('toast').textContent=''
     }
     if(hit.caught&&hit.seq>lastGrab){
@@ -538,6 +536,9 @@ function loop(now){
       if(!muted)bank?.grab()
     }
   }
+  const duck=!!bank?.speaking
+  soundtrack.duck(duck)
+  radio.duck(duck)
   const hit=s.drops.at(-1)
   const crashAge=p.crash?s.t+extra-p.crash.t:Infinity
   if(crashAge<.58)burst($('burst'),{...p.crash,seq:p.crash.t,damage:6,caption:p.fallen?'DOWN!':p.crash.type==='Rice'?'SLOWED':'LAST CHANCE'},crashAge,{x:.48,y:.65})
