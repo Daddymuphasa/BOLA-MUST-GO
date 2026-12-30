@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS players (
   id text PRIMARY KEY, provider text NOT NULL, subject text NOT NULL,
-  label text NOT NULL, joined bigint NOT NULL, last_login bigint NOT NULL,
+  username text, label text NOT NULL, joined bigint NOT NULL, last_login bigint NOT NULL,
   UNIQUE(provider,subject),
   CHECK(provider IN ('google','ethereum','solana'))
 );

@@ -70,7 +70,7 @@ function item(g,type){
   else part(g,type==='Stone'?0x99949f:type==='Egg'?cream:0x45dafa,0,0,0,.51,type==='Egg'?.7:.46,.5,ball)
 }
 export async function build(canvas,output=null){
-  const face=await new T.TextureLoader().loadAsync('/turnaround.png')
+  const face=await new T.TextureLoader().loadAsync('/turnaround.webp')
   face.colorSpace=T.SRGBColorSpace
   const modest=(navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4
   const renderer=new T.WebGLRenderer({canvas,antialias:!modest,powerPreference:'high-performance'})

@@ -24,57 +24,9 @@ function runs(rows,admin=false){
   table([...(admin?['Player']:[]),'Recovered','Mode','Hits','Distance','Trips','Time','Finished',...(admin?['Review']:[])],
     rows.map(r=>[...(admin?[short(r.label)]:[]),cash(r.cash),r.mode,r.hits,r.distance+' m',r.bumps,r.seconds+'s',date(r.finished),...(admin?[r.flagged||'—']:[])]))
 }
-async function login(proof,register,provider){
-  if(register){
-    await api('register',{proof})
-    await loadWallets()
-    status('Wallet verified and registered.')
-    return
-  }
-  await api('login',{provider,proof})
-  location.replace('/account.html')
-}
 function error(e){
-  status(e.status===409?'That wallet or network is already registered.':e.status===503?'Account storage is temporarily unavailable. You can still play as a guest.':e.status===429?'Too many attempts. Try again in a minute.':e.status===403?'Administrator access required.':
+  status(e.status===409?'The request conflicts with a recent change. Please retry.':e.status===503?'Account storage is temporarily unavailable. You can still play as a guest.':e.status===429?'Too many attempts. Try again in a minute.':e.status===403?'Administrator access required.':
     e.status===401?'Sign-in expired or invalid. Reload to sign in again.':'Could not complete the request. Please try again.')
-}
-async function wallet(provider,register=false){
-  const eth=provider==='ethereum'
-  const wallet=eth?window.ethereum:window.phantom?.solana||window.solana
-  if(!wallet)return status('Open this page in '+(eth?'MetaMask or another Ethereum wallet.':'Phantom or another Solana wallet.'))
-  const buttons=document.querySelectorAll('#signin button,#wallets button')
-  buttons.forEach(b=>b.disabled=true)
-  try{
-    const address=eth?(await wallet.request({method:'eth_requestAccounts'}))[0]:(await wallet.connect()).publicKey.toString()
-    const chain=eth?Number(await wallet.request({method:'eth_chainId'})):undefined
-    const {payload}=await api(register?'walletChallenge':'challenge',{provider,address,chain})
-    status('Check the domain, then sign the message in your wallet.')
-    const bytes=new TextEncoder().encode(payload)
-    if(eth){
-      const hex='0x'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
-      await login(await wallet.request({method:'personal_sign',params:[hex,address]}),register,provider)
-    }else{
-      const {signature}=await wallet.signMessage(bytes,'utf8')
-      await login(btoa(String.fromCharCode(...signature)),register,provider)
-    }
-  }catch(e){if(e.code===4001)status('Sign-in cancelled.');else error(e)}
-  finally{buttons.forEach(b=>b.disabled=false)}
-}
-async function loadWallets(){
-  const {wallets}=await api('wallets')
-  $('wallets').replaceChildren()
-  for(const [network,name] of [['bsc','BNB Smart Chain'],['solana','Solana']]){
-    const entry=wallets.find(w=>w.network===network)
-    const row=el('div',''),action=el('button',entry?'Remove':'Register')
-    row.append(el('strong',name),action)
-    if(entry)row.append(el('code',entry.address))
-    action.onclick=async()=>{
-      if(!entry)return wallet(network==='bsc'?'ethereum':'solana',true)
-      if(!confirm('Remove the '+name+' address from future airdrop exports?'))return
-      try{await api('removeWallet',{network});await loadWallets();status('Address removed.')}catch(e){error(e)}
-    }
-    $('wallets').append(row)
-  }
 }
 async function snapshot(){
   try{
@@ -241,10 +193,36 @@ async function showProfile(user){
   $('signin').hidden=true
   $('title').textContent='My runs'
   $('admin').hidden=!user.admin
-  status(user.label+' · Last 25 verified runs')
+  status(user.username?'Welcome back, '+user.username+'!':'Choose a public username for your scores.')
+  const field=$('username')
+  field.value=user.username||''
+  $('nameForm').onsubmit=async event=>{
+    event.preventDefault()
+    if($('saveName').disabled)return
+    $('saveName').disabled=field.disabled=true
+    $('nameResult').textContent='Saving…'
+    try{
+      const {username}=await api('username',{username:field.value})
+      status('My scores · '+username)
+      $('nameResult').textContent='Saved. Your scores now appear as '+username+'.'
+    }catch(e){
+      $('nameResult').textContent=e.status===409?'That username is taken. Try another.':
+        e.status===429?'Too many attempts. Try again in a minute.':
+        e.status===401?'Session expired. Sign in again.':'Could not save. Please try again.'
+    }finally{field.disabled=$('saveName').disabled=false}
+  }
   $('history').hidden=false
   $('logout').onclick=()=>api('logout').then(()=>location.replace('/')).catch(error)
-  await Promise.all([api('history').then(data=>runs(data.runs)),loadWallets()])
+  runs((await api('history')).runs)
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-init().catch(error)
+init().catch(e=>{
+  if($('signin')&&$('history').hidden){
+    $('signin').hidden=false
+    $('google').textContent=''
+    const retry=el('button','Retry sign-in')
+    retry.onclick=()=>location.reload()
+    $('google').append(retry)
+    status('Could not load your account. Retry or play as a guest.')
+  }else error(e)
+})

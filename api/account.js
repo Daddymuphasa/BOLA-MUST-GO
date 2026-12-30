@@ -77,9 +77,9 @@ async function handle(req,res){
       SELECT *,rank() OVER (ORDER BY cash DESC) AS position,
         count(*) OVER () AS total,row_number() OVER (ORDER BY cash DESC,finished,player) AS place
       FROM personal WHERE attempt=1
-    ) SELECT * FROM ranked
+    ) SELECT ranked.*,p.username FROM ranked JOIN players p ON p.id=ranked.player
       WHERE place BETWEEN ? AND ? OR player=? ORDER BY place`,start+1,start+50,viewer?.id||'')
-    return standings(top,start,r=>({name:'Runner '+hash('runner:'+r.player).slice(0,8).toUpperCase(),
+    return standings(top,start,r=>({name:r.username||'Runner '+hash('runner:'+r.player).slice(0,8).toUpperCase(),
       mine:r.player===viewer?.id,distance:Number(r.distance)}))
   }
   if(op==='me')return {user:await session(req),google:process.env.GOOGLE_CLIENT_ID||null}
@@ -90,6 +90,18 @@ async function handle(req,res){
   }
   const user=await session(req)
   check(user,401)
+  if(op==='username'){
+    await limit(req,'username',60,10,user.id)
+    const name=body.username
+    check(typeof name==='string'&&/^[A-Za-z][A-Za-z0-9_]{2,15}$/.test(name),400)
+    try{
+      await sql('UPDATE players SET username=? WHERE id=?',name,user.id)
+    }catch(e){
+      if(e.code==='23505'||e.errcode===2067)check(false,409)
+      throw e
+    }
+    return {username:name}
+  }
   if(['walletChallenge','register','removeWallet','wallets'].includes(op)){
     await limit(req,'wallet',60,30,user.id)
     if(op==='walletChallenge')return challenge(req,res,body,user)

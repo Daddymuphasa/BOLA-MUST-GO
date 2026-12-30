@@ -12,7 +12,7 @@
   <div id="google" aria-live="polite">Loading Google sign-in…</div>
   <button type="button" class="wallet-preview" disabled>
     <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 8V6H5a2 2 0 0 1 0-4h12v4M3 4v15a2 2 0 0 0 2 2h15v-5"/><path d="M22 10h-6a2.5 2.5 0 0 0 0 5h6z"/></svg>
-    Wallet Connect <span>Coming soon</span>
+    Web3 Connect <span>To be announced</span>
   </button>
   <a href="/">Continue as guest →</a>
   <details id="googleHelp" hidden>
@@ -23,9 +23,15 @@
   <p>We store your verified email and game results when you continue with Google.</p>
 </section>
 <section id="history" hidden>
-  <div class="divider">Airdrop wallets · optional</div>
-  <p>Register by signing a message. We store the address with your scores for possible future airdrops. No rewards are guaranteed. Removing it opts you out of future exports.</p>
-  <div id="wallets"></div>
+  <form id="nameForm">
+    <label for="username" class="divider">Leaderboard username</label>
+    <div class="nameRow">
+      <input id="username" required pattern="[A-Za-z][A-Za-z0-9_]{2,15}" maxlength="16" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Danfo_7" aria-describedby="nameHint">
+      <button id="saveName">Save</button>
+    </div>
+    <p id="nameHint">Public on the leaderboard. Use 3–16 letters, numbers or underscores. Start with a letter.</p>
+    <div role="status" id="nameResult"></div>
+  </form>
   <div class="divider">Verified scores · <a href="/ranks.html">Leaderboard ↗</a></div>
   <div id="table"></div>
   <nav><a href="/">Play now →</a><button id="logout">Sign out</button></nav>

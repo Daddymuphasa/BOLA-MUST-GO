@@ -37,6 +37,9 @@ export async function openStore(url=process.env.DATABASE_URL,path='.bola.sqlite'
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;')
   db.exec(await readFile(new URL('./schema.sql',import.meta.url),'utf8'))
   try{db.exec('ALTER TABLE runs ADD COLUMN flagged text')}catch{}
+  if(!db.prepare("PRAGMA table_info(players)").all().some(c=>c.name==='username'))
+    db.exec('ALTER TABLE players ADD COLUMN username text')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS players_username ON players(lower(username))')
   const query=async(sql,...args)=>db.prepare(sql).all(...args)
   query.transaction=async fn=>{
     db.exec('BEGIN IMMEDIATE')

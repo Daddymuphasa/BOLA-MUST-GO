@@ -138,6 +138,15 @@ test('one-use wallet challenges, origin, private scores, server replay, admin de
     await sql('INSERT INTO team_entries VALUES (?,?,2)',id,match)
   }
   const teams=await rank(b,'squads')
+  await anon('username',{username:'Lagos'},401)
+  await a('username',{username:'a@b.com'},400)
+  await a('username',{username:'Danfo_7'})
+  await b('username',{username:'danfo_7'},409)
+  assert.equal((await a('me')).user.username,'Danfo_7')
+  await a('username',{username:'Lekki99'})
+  const renamed=(await rank(anon,'general')).find(r=>r.name==='Lekki99')
+  assert.ok(renamed)
+  assert.ok(!JSON.stringify(renamed).includes(process.env.ADMIN_GOOGLE_EMAIL))
   assert.equal(teams.length,1)
   assert.equal(teams[0].cash,75000)
   assert.equal(teams[0].members,2)
@@ -161,7 +170,7 @@ test('general leaderboard pages all runners and keeps tied ranks across the boun
   await transact(async q=>{
     for(let i=0;i<53;i++){
       const id='page-fixture-'+i
-      await q("INSERT INTO players VALUES (?,'google',?,?,1,1)",id,id,id+'@example.com')
+      await q("INSERT INTO players(id,provider,subject,label,joined,last_login) VALUES (?,'google',?,?,1,1)",id,id,id+'@example.com')
       await q("INSERT INTO runs(id,player,mode,seed,started,finished,cash,distance,hits,bumps,seconds) VALUES (?,?,?,1,1,10001,5000000,123,3,2,10)",id,id,i%2?'team':'solo')
     }
   })

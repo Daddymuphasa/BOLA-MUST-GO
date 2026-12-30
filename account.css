@@ -3,7 +3,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top right,#184d43,transparent 58%),#081a20;color:#fff4db;font:17px/1.45 Bar,Arial,sans-serif}
-.player{background:linear-gradient(100deg,#021417f9,#051518ba 55%,#05151855),url(/poster.png) center/cover fixed}
+.player{background:linear-gradient(100deg,#021417f9,#051518ba 55%,#05151855),url(/poster.webp) center/cover fixed}
 header,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 header{padding:22px 5vw;background:#081619b0}
 main{width:min(1120px,92%);margin:5vh auto;padding-bottom:50px}
@@ -67,7 +67,7 @@ details{padding:12px 0;color:#ffda50}summary{cursor:pointer}
 .player:has(#history[hidden]){
   display:flex;flex-direction:column;min-height:100svh;
   background:linear-gradient(90deg,#031619 1%,#031619f5 25%,#031619c4 38%,transparent 65%),
-    url(/poster.png) 70% center/cover no-repeat #031619;
+    url(/poster.webp) 70% center/cover no-repeat #031619;
 }
 .player:has(#history[hidden]) header{background:none;border:0;padding:16px 7vw}
 .player:has(#history[hidden]) header a{color:#fff7de;background:#021316cf;border-radius:30px;padding:0 18px;font-size:16px}
@@ -90,7 +90,13 @@ details{padding:12px 0;color:#ffda50}summary{cursor:pointer}
   justify-content:flex-start;gap:10px;padding:11px 16px;
   background:#102a2c;border-color:#41605d;margin:12px 0;
 }
-.player #signin>.wallet-preview span{margin-left:auto;background:#393420;font-size:13px}
+.player #signin>.wallet-preview{opacity:.64;font-size:15px}
+.player #signin>.wallet-preview span{margin-left:auto;background:none;color:inherit;font-size:12px;padding:0}
+.nameRow{display:flex;gap:10px}
+#username{flex:1;min-width:0;background:#041517;border:1px solid #54847d;color:white;border-radius:8px;font:inherit;padding:12px}
+#saveName{background:#ffda33;color:#071113;font:20px Cond;padding-inline:22px}
+#nameHint{font-size:15px}
+#nameResult{color:#ffda33}
 .player #signin>a{justify-content:center;width:100%;margin-bottom:14px}
 .player #googleHelp{border-top:1px solid #ffffff35;margin:0;padding:14px 0 0}
 .player #googleHelp summary{color:#b4d7cf;padding:5px 0}
@@ -99,7 +105,7 @@ details{padding:12px 0;color:#ffda50}summary{cursor:pointer}
   .player:has(#history[hidden]){background:#031619}
   .player:has(#history[hidden]) header{
     min-height:clamp(190px,34svh,380px);align-items:flex-start;
-    background:linear-gradient(0deg,#031619,transparent 45%),url(/poster.png) 78% 14%/cover;
+    background:linear-gradient(0deg,#031619,transparent 45%),url(/poster.webp) 78% 14%/cover;
   }
   .player main:has(#history[hidden]){margin:0 auto;padding:10px 0 36px}
 }

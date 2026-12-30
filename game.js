@@ -11,7 +11,7 @@ const $=id=>document.getElementById(id)
 let profile,recording,frames=0,attempt=0
 const identity=api('me').then(({user})=>{
   profile=user
-  if(user)$('accountLabel').textContent='My runs'
+  if(user)$('accountLabel').textContent=user.username?'My runs':'Set name'
 }).catch(()=>{})
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 const panel=$('panel'),canvas=document.createElement('canvas')
@@ -19,8 +19,19 @@ document.body.prepend(canvas)
 canvas.hidden=true
 let s,road,id=1,ws,draw,playing=false,paused=false,muted=false,audio,last,lag,network,notice=0,previous={},raf
 const amount=n=>'₦'+(n*1000).toLocaleString('en-US')
-let best=Number(localStorage.bolaBest)||0
-let selected=Number(localStorage.bolaRunner)||0,viewing=false,castId=0,angle=0
+// Browser privacy settings and full storage must not interrupt a chase.
+const memory=new Map()
+function recall(key){
+  if(memory.has(key))return memory.get(key)
+  try{return Number(localStorage.getItem(key))||0}catch{return 0}
+}
+function remember(key,value){
+  memory.set(key,value)
+  try{localStorage.setItem(key,String(value))}catch{}
+}
+let best=recall('bolaBest')
+let selected=recall('bolaRunner'),viewing=false,castId=0,angle=0
+if(!Number.isInteger(selected)||selected<0||selected>3)selected=0
 let bank,demoHit,demoIndex=0,serial=0,endDelay=0,lastGrab=0
 let finale
 function endFinale(){
@@ -66,8 +77,8 @@ function enableAudio(){
   bank??=soundBank(audio)
 }
 $('best').textContent=amount(best)
-let cityId=Number(localStorage.bolaCity)
-const cityBest=i=>Number(localStorage.getItem('bolaDistance'+i))||0
+let cityId=recall('bolaCity')
+const cityBest=i=>recall('bolaDistance'+i)
 const star=i=>cityBest(i)>=cityGoal(i)?'★ ':''
 const cityIcon=i=>'<svg aria-hidden="true" viewBox="0 0 100 60"><use href="#place'+i+'"/></svg>'
 function selectCity(i){
@@ -80,7 +91,7 @@ function selectCity(i){
   $('chooseCity').setAttribute('aria-label','Choose level · '+city.name)
   $('chooseCity').title=city.route+' · '+city.tip
   $('introCity').textContent=city.name+', Nigeria'
-  localStorage.bolaCity=i
+  remember('bolaCity',i)
 }
 selectCity(validCity(cityId)?cityId:0)
 function cycleCity(step){
@@ -147,7 +158,13 @@ $('help').onclick=()=>modal('How to play',`
       <p>Land two hits while he speaks to counter automatically and earn double cash for ten seconds.</p>
     </details>
     <small>Fictional political satire</small>
-  </div>`,[['Got it',home,'primary']])
+  </div>`,[['Choose a runner',()=>chooseRunner()],['Got it',home,'primary']])
+$('crew').onclick=()=>modal('Socials',`
+  <div class="socialLinks">
+    <a href="https://x.com/BOLAMUSTGOOO" target="_blank" rel="noopener noreferrer">X <strong>@BOLAMUSTGOOO ↗</strong></a>
+    <a href="https://www.tiktok.com/@angry.youth.9ja" target="_blank" rel="noopener noreferrer">TikTok <strong>@angry.youth.9ja ↗</strong></a>
+    <span>#bolamustgo</span>
+  </div>`,[['Back',home,'primary']])
 const opening=$('opening'),introAudio=$('introAudio')
 let introPlayed=false
 const speechTimeLeft=()=>Math.max(0,(introAudio.duration||12.68)-introAudio.currentTime)
@@ -209,14 +226,18 @@ function playIntro(){
     introAudio.play().catch(finish)
   })
 }
+let sceneReady
 async function prepare(next,withIntro=false){
   endFinale()
   if(!withIntro)beep(290,640)
   if(!draw)modal('Loading '+cities[cityId].name+'…','',[])
   const intro=withIntro?playIntro():null
   if(!draw){
-    try{draw=await (await import('./scene.js')).build(canvas)}
-    catch(e){if(opening.open)$('skipIntro').click();console.error(e);modal('Graphics unavailable','<p>Enable WebGL 2 and hardware acceleration in your browser, then reload.</p>',[['Back',home]]);return}
+    try{
+      sceneReady??=import('./scene.js').then(module=>module.build(canvas))
+      draw=await sceneReady
+    }
+    catch(e){sceneReady=null;if(opening.open)$('skipIntro').click();console.error(e);modal('Graphics unavailable','<p>Enable WebGL 2 and hardware acceleration in your browser, then reload.</p>',[['Back',home]]);return}
     if(!panel.open)return
   }
   // Warm the shaders behind the poster before the camera swings into the race.
@@ -227,10 +248,18 @@ async function prepare(next,withIntro=false){
 function solo(){
   const current=++attempt
   const city=cityId
-  const run=identity.then(()=>profile?api('start',{city}):null).catch(()=>null)
+  const run=identity.then(()=>current===attempt&&profile?api('start',{city}):null).catch(()=>null)
   prepare(async()=>{
-    if(profile&&!opening.open)modal('Starting run…','',[['Cancel',home]])
-    const ticket=await run
+    if(current!==attempt)return
+    if(!opening.open)modal('Starting run…','',[['Cancel',home]])
+    let timer
+    const offline=new Promise(resolve=>{
+      timer=setTimeout(()=>current===attempt&&modal('Slow connection','<p>Keep waiting for ranked play or start a local run.</p>',[
+        ['Play offline',()=>resolve(null),'primary'],['Cancel',home]
+      ]),3500)
+    })
+    const ticket=await Promise.race([run,offline])
+    clearTimeout(timer)
     if(current===attempt&&!playing)startSolo(ticket,city)
   },!muted&&!introPlayed)
 }
@@ -256,7 +285,7 @@ $('demo').onclick=()=>{
   demoIndex=(demoIndex+1)%items.length
   $('demo').textContent='Test '+items[demoIndex]
 }
-$('crew').onclick=()=>prepare(()=>{
+const chooseRunner=()=>prepare(()=>{
   panel.close();viewing=true;$('home').hidden=true;canvas.hidden=$('viewer').hidden=false
   showCharacter(0)
   function display(now){
@@ -278,7 +307,7 @@ $('next').onclick=()=>showCharacter(castId+1)
 $('back').onclick=home
 $('pick').onclick=()=>{
   if(!castId)return showCharacter(selected+1)
-  selected=castId-1;localStorage.bolaRunner=selected;home();solo()
+  selected=castId-1;remember('bolaRunner',selected);home();solo()
 }
 $('multi').onclick=()=>prepare(multiplayer)
 function multiplayer(error=''){
@@ -351,11 +380,11 @@ function stop(){
   if(!playing||panel.open||s.end)return
   gestures.cancel()
   paused=!ws
-  if(paused){soundtrack.phase('paused');bank?.stopTalk();radio.duck(false)}
+  if(paused){cancelAnimationFrame(raf);soundtrack.phase('paused');bank?.stopTalk();radio.duck(false)}
   const index=cityOf(s.seed)
   modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'<p>'+cities[index].name+' · '+cities[index].route+'<br>'+Math.floor(s.players[0].d)+' / '+cityGoal(index)+' m ★</p>',[['Continue',resume,'primary'],['Quit to menu',home]])
 }
-function resume(){soundtrack.phase('chase');panel.close();paused=false;last=performance.now()}
+function resume(){soundtrack.phase('chase');panel.close();if(paused)raf=requestAnimationFrame(loop);paused=false;last=performance.now()}
 $('pause').onclick=stop
 panel.oncancel=e=>{e.preventDefault();playing?resume():home()}
 document.onvisibilitychange=()=>{if(document.hidden&&!ws)stop()}
@@ -368,7 +397,8 @@ function renderTaunt(p){
   if(!audible)bank?.stopTalk()
   soundtrack.duck(audible)
   radio.duck(audible)
-  card.hidden=!!(s.end||p.fallen||!talk||!(speaking||boosted))
+  const hide=!!(s.end||p.fallen||!talk||!(speaking||boosted))
+  if(card.hidden!==hide)card.hidden=hide
   if(card.hidden){card.classList.remove('boosted');return}
   const time=end=>Math.ceil(end-s.t)+'s'
   const line=speech.line
@@ -447,9 +477,8 @@ function writeHud(id,value){
   if(el.textContent!==text)el.textContent=text
 }
 function loop(now){
-  if(!playing)return
+  if(!playing||paused)return
   raf=requestAnimationFrame(loop)
-  if(paused)return
   let elapsed=Math.min(.15,(now-last)/1000);last=now
   if(opening.open){
     // Drive the camera, numerals and beeps from the audio clock until "Oya!".
@@ -500,7 +529,7 @@ function loop(now){
   if(p.jump&&!previous.jump)beep(220,620)
   if(p.shot&&!previous.shot)beep(480,95)
   if(p.result&&!p.result.amount&&p.result.t!==previous.result?.t)say('Miss! Match his lane',130,65)
-  if(s.t>=notice||s.t<0)$('toast').textContent=''
+  if(s.t>=notice||s.t<0)writeHud('toast','')
   const target=(Math.floor(s.cash/upgradeCash)+1)*upgradeCash
   const upgraded=s.ride>previous.ride||s.escort>previous.escort
   writeHud('upgradeLabel',s.escort?'Speed up':'Upgrade')
@@ -536,11 +565,11 @@ function loop(now){
   const route=cityOf(s.seed),goal=cityGoal(route)
   if(p.d>=goal&&(previous.d??0)<goal){
     say('★ '+cities[route].name+' cleared!',680,1300)
-    if(cityBest(route)<goal)localStorage.setItem('bolaDistance'+route,goal)
+    if(cityBest(route)<goal)remember('bolaDistance'+route,goal)
     if(cityId===route)selectCity(cityId)
   }
   previous={...p,stateTime:s.t,runners:s.players.length,armor:s.armor,cash:s.cash,riceTime:s.rice?.t,call,ready,ride:s.ride,escort:s.escort,wrecks:s.wrecks}
-  if(p.score>best){best=p.score;localStorage.bolaBest=best;$('best').textContent=amount(best)}
+  if(p.score>best){best=p.score;remember('bolaBest',best);$('best').textContent=amount(best)}
   writeHud('throw',p.cool>0?p.cool.toFixed(1)+'s':p.item||'Spit')
   const opacity=p.cool>0?'0.64':'1'
   if($('throw').style.opacity!==opacity)$('throw').style.opacity=opacity
@@ -553,14 +582,14 @@ function loop(now){
   if(s.end||p.fallen){
     if(p.fallen&&s.t+extra-p.fallTime<1.45)return
     if(!p.fallen&&hit&&s.t+extra-hit.t<hitDuration)return
-    if(Math.floor(p.d)>cityBest(route))localStorage.setItem('bolaDistance'+route,Math.floor(p.d))
+    if(Math.floor(p.d)>cityBest(route))remember('bolaDistance'+route,Math.floor(p.d))
     const nextCity=(route+1)%cities.length
     $('burst').hidden=true
     radio.update(null);playing=false;cancelAnimationFrame(raf)
     const sock=ws
     const team=!!sock
     if(ws){ws.onclose=null;ws.onmessage=null;ws=null}
-    best=Math.max(best,p.score);localStorage.bolaBest=best;$('best').textContent=amount(best)
+    best=Math.max(best,p.score);remember('bolaBest',best);$('best').textContent=amount(best)
     beep(s.end==='won'?350:240,s.end==='won'?1080:55,.45)
     modal(p.fallen?'Game over!':s.end==='won'?'Cash recovered!':'He got away!',
       `<div class="tally">

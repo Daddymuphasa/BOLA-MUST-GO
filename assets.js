@@ -2,7 +2,7 @@ import {taunts} from './taunts.js'
 import {readFileSync} from 'node:fs'
 import {normalizeFeed} from './bulletins.js'
 
-export const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.png','turnaround.png','actors.js','reaction.wav','effects.js','radio.js','lagos.mp3'].map(f=>['/'+f,f]))
+export const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.webp','turnaround.webp','actors.js','reaction.wav','effects.js','radio.js','lagos.mp3'].map(f=>['/'+f,f]))
 files.set('/','index.html')
 files.set('/intro.mp3','intro.mp3')
 files.set('/soundtrack.js','soundtrack.js')

@@ -49,9 +49,9 @@ export function isAdmin({provider,label,subject}={}){
 export async function session(req){
   const key=sessionHash(req)
   if(!key)return null
-  const [row]=await sql('SELECT p.id,p.provider,p.label,p.subject FROM sessions s JOIN players p ON p.id=s.player WHERE s.token=? AND s.expires>?',key,Date.now())
+  const [row]=await sql('SELECT p.id,p.provider,p.label,p.username,p.subject FROM sessions s JOIN players p ON p.id=s.player WHERE s.token=? AND s.expires>?',key,Date.now())
   if(!row)return null
-  return {id:row.id,provider:row.provider,label:row.label,admin:isAdmin(row)}
+  return {id:row.id,provider:row.provider,label:row.label,username:row.username,admin:isAdmin(row)}
 }
 export async function logout(req,res){
   const [ended]=await sql('DELETE FROM sessions WHERE token=? RETURNING player',token(req,'user'))
