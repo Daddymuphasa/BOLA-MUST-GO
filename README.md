@@ -57,7 +57,7 @@ In Cast, use **Test egg** on Chief Bola to preview the reaction. The button cycl
 
 Each damage point releases ₦1,000. Same-lane item hits add ₦3,000 and prevent the grab. Spit only works in the same lane and earns ₦3,000. For off-lane throws the meter credits the guaranteed share immediately. The chief reaches for a quarter of the drop, rounded to the nearest ₦1,000. Another successful hit within 0.76 seconds saves that share for the original thrower. The results show how much he took back.
 
-Move with A/D or left/right. Jump with W or up. Tap Space to throw the held object, or spit when empty. Match the politician's lane for a bonus. Spit only scores in his lane. Jump striped barriers and steer around buses. A collision drops the held item and briefly blocks controls. Press P or Escape for the menu. On touchscreens swipe left or right to change lanes, up to jump or recover, and down to throw or spit. Two hits during a taunt automatically trigger a comeback and ten seconds of double cash.
+Move with A/D or left/right. Jump with W or up. Tap Space to throw the held object, or spit when empty. Match the politician's lane for a bonus. Spit only scores in his lane. Jump striped barriers and steer around buses. A collision drops the held item and briefly blocks controls. Press P or Escape for the menu. On touchscreens swipe left or right to change lanes, and up to jump or recover. Tap the street to throw or spit. Two hits during a taunt automatically trigger a comeback and ten seconds of double cash.
 
 ## Multiplayer
 

@@ -4,6 +4,8 @@ import {normalizeFeed} from './bulletins.js'
 
 export const files=new Map(['index.html','game.js','style.css','sim.js','scene.js','poster.webp','turnaround.webp','actors.js','reaction.wav','effects.js','radio.js','lagos.mp3'].map(f=>['/'+f,f]))
 files.set('/','index.html')
+// Keep the older WebP URLs available to open tabs from the previous release.
+for(const file of ['poster.png','turnaround.png','display.js','street-view.js'])files.set('/'+file,file)
 files.set('/intro.mp3','intro.mp3')
 files.set('/soundtrack.js','soundtrack.js')
 files.set('/jagaban.mp3','jagaban.mp3')

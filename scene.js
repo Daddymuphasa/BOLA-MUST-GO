@@ -2,6 +2,7 @@ import * as T from './three.module.min.js'
 import {actor} from './actors.js'
 import {grabTime,lead,drivingLane,strideRate,throwTime} from './sim.js'
 import {cities,cityOf} from './cities.js'
+import {limitedHardware,pixelScale,resolutionControl,blankFrame} from './display.js'
 
 // Bake the tiny prints into solid colour faces. No font fallback, mipmap
 // averaging or sunset fog can wash out the glyphs, even on a low-res canvas.
@@ -70,10 +71,22 @@ function item(g,type){
   else part(g,type==='Stone'?0x99949f:type==='Egg'?cream:0x45dafa,0,0,0,.51,type==='Egg'?.7:.46,.5,ball)
 }
 export async function build(canvas,output=null){
-  const face=await new T.TextureLoader().loadAsync('/turnaround.webp')
+  const face=await new T.TextureLoader().loadAsync('/turnaround.png')
   face.colorSpace=T.SRGBColorSpace
-  const modest=(navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4
+  const modest=!output&&limitedHardware(navigator)
   const renderer=new T.WebGLRenderer({canvas,antialias:!modest,powerPreference:'high-performance'})
+  const gl=renderer.getContext()
+  let checkFrames=2,shaderFailed=false
+  renderer.debug.onShaderError=()=>{shaderFailed=true}
+  function render(){
+    if(gl.isContextLost())throw Error('WebGL context lost')
+    renderer.render(scene,camera)
+    if(shaderFailed)throw Error('WebGL shader failed')
+    if(!output&&checkFrames>0&&!document.hidden){
+      if(!blankFrame(gl))checkFrames=0
+      else if(--checkFrames===0)throw Error('Blank WebGL frame')
+    }
+  }
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.1,95)
   scene.background=new T.Color(0xffd49a);scene.fog=new T.Fog(0xffbc97,15,51)
   const tones={horizon:{value:new T.Color()},zenith:{value:new T.Color()}}
@@ -219,6 +232,7 @@ export async function build(canvas,output=null){
   const puff=new T.Object3D()
   dust.frustumCulled=false;scene.add(dust)
   function footfalls(x,z,t,slot){
+    if(resolution.step===3)return
     for(let i=0;i<6;i++){
       const age=(t*2.08+i*.167+slot+.3+100)%1
       const side=i%2?1:-1
@@ -246,16 +260,24 @@ export async function build(canvas,output=null){
     }
     a[i].visible=true;return a[i]
   }
-  let slim=false,quality=modest?.8:1,samples=0,seconds=0,gameFov,stable=0
-  const pixelBudget=modest?900000:1600000
+  let slim=false,gameFov
+  const resolution=resolutionControl()
   function resize(){
-    const w=output?.width||innerWidth,h=output?.height||innerHeight
+    const w=Math.max(1,output?.width||innerWidth),h=Math.max(1,output?.height||innerHeight)
     camera.aspect=w/h;slim=camera.aspect<.9
     gameFov=slim?Math.min(96,55/camera.aspect):56;camera.fov=gameFov;camera.updateProjectionMatrix()
-    const scale=output?1:quality*Math.min(devicePixelRatio,1.5,Math.sqrt(pixelBudget/(w*h)))
+    const scale=output?1:pixelScale(w,h,devicePixelRatio,modest,resolution.step)
+    if(canvas.width===Math.floor(w*scale)&&canvas.height===Math.floor(h*scale))return
     renderer.setDrawingBufferSize(w,h,scale)
+    checkFrames=2
   }
-  resize();if(!output)addEventListener('resize',resize)
+  function returned(){checkFrames=2}
+  function viewportChanged(){resolution.reset();resize()}
+  resize()
+  if(!output){
+    addEventListener('resize',viewportChanged)
+    document.addEventListener('visibilitychange',returned)
+  }
   let bx=0,cx=0,previousTime=0
   let currentCity=-1,city,streetRoot
   function paintSign(surface,text,i){
@@ -327,24 +349,14 @@ export async function build(canvas,output=null){
     camera.position.set(Math.sin(angle)*range,focus+.25,-Math.cos(angle)*range)
     camera.lookAt(0,focus,0)
     const spot=scatter(hit?[hit]:[],t,true)
-    renderer.render(scene,camera)
+    render()
     return spot
   }
   function draw(s,road,id,t,d,elapsed,selected){
     if(camera.view?.enabled)camera.clearViewOffset()
     loadCity(cityOf(s.seed))
     if(camera.fov!==gameFov){camera.fov=gameFov;camera.updateProjectionMatrix()}
-    if(!output&&elapsed>0){
-      samples++;seconds+=elapsed
-      if(seconds>=.85){
-        const rate=samples/seconds,old=quality
-        stable=rate>56?stable+1:0
-        if(rate<46)quality=Math.max(.55,quality-(rate<31?.2:.1))
-        else if(stable>=4){quality=Math.min(1,quality+.05);stable=0}
-        if(quality!==old)resize()
-        samples=seconds=0
-      }
-    }
+    if(!output&&t>0&&resolution.sample(elapsed))resize()
     if(t<previousTime-.5){positions.clear();origins.clear();cx=bx=0}
     previousTime=t
     let me=s.players.find(p=>p.id===id),ease=1-Math.exp(-elapsed*12)
@@ -386,7 +398,7 @@ export async function build(canvas,output=null){
       let r=runners[solo?playerIndex:p.id-1],own=p===me
       if(!own&&d-p.d>6)continue
       r.g.visible=true
-      r.setInk(own||solo||(!modest&&quality>.75))
+      r.setInk(own||resolution.step<3)
       const x=positions.get(p.id)??p.x
       const laneRate=Math.max(5,s.speed/6)
       const target=p.fallen?p.x:p.x+T.MathUtils.clamp(p.lane-p.x,-extra*laneRate,extra*laneRate)
@@ -467,12 +479,12 @@ export async function build(canvas,output=null){
       for(let i=1;i<=2;i++){
         const other=runners[(playerIndex+i)%4]
         other.g.visible=true
-        other.setInk(true)
+        other.setInk(resolution.step<2)
         other.pose(cx+(i===1?-1:1)*((slim?1.86:2.36)+Math.sin(t*1.5)*.12),1.29+i*.2,t,0,0,0)
       }
     }
     const spot=scatter(s.drops,t)
-    renderer.render(scene,camera)
+    render()
     return spot
   }
   draw.preview=preview
@@ -502,7 +514,13 @@ export async function build(canvas,output=null){
       notes.setMatrixAt(i,piece.matrix)
     }
     notes.instanceMatrix.needsUpdate=true
-    renderer.render(scene,camera)
+    render()
+  }
+  draw.dispose=()=>{
+    removeEventListener('resize',viewportChanged)
+    document.removeEventListener('visibilitychange',returned)
+    renderer.dispose()
+    if(!gl.isContextLost())renderer.forceContextLoss()
   }
   return draw
 }

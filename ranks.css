@@ -1,4 +1,4 @@
-body{background:linear-gradient(100deg,#04171bf7,#04171bd9 60%,#04171bb0),url(/poster.webp) center/cover fixed}
+body{background:linear-gradient(100deg,#04171bf7,#04171bd9 60%,#04171bb0),url(/poster.png) center/cover fixed}
 main{max-width:850px;margin:4vh auto}
 h1{transform:rotate(-2deg);width:fit-content}
 nav{display:inline-flex;gap:4px;padding:4px;border-radius:6px;background:#041517}

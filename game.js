@@ -7,6 +7,7 @@ import {radio} from './radio.js'
 import {cities,validCity,citySeed,cityRange,cityOf,cityGoal} from './cities.js'
 import {create,track,tick,act,dt,vehicle,multiplier,lead,upgradeCash,rideHits,impact,power,grabTime} from './sim.js'
 import {soundBank,burst,hitDuration} from './effects.js'
+import {createView} from './street-view.js'
 const $=id=>document.getElementById(id)
 let profile,recording,frames=0,attempt=0
 const identity=api('me').then(({user})=>{
@@ -14,7 +15,8 @@ const identity=api('me').then(({user})=>{
   if(user)$('accountLabel').textContent=user.username?'My runs':'Set name'
 }).catch(()=>{})
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-const panel=$('panel'),canvas=document.createElement('canvas')
+const panel=$('panel'),canvas=document.createElement('div')
+canvas.id='stage'
 document.body.prepend(canvas)
 canvas.hidden=true
 let s,road,id=1,ws,draw,playing=false,paused=false,muted=false,audio,last,lag,network,notice=0,previous={},raf
@@ -67,14 +69,23 @@ function startFinale(){
   }
   display(performance.now())
 }
-for(const event of ['pointerdown','keydown'])document.addEventListener(event,enableAudio,{once:true,capture:true})
+// A touch down is not a playback gesture on every browser. Retry on release
+// and after interruptions, without overriding an explicit mute.
+for(const event of ['pointerup','touchend','click','keydown'])
+  document.addEventListener(event,enableAudio,{capture:true,passive:true})
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&audio)enableAudio()
+})
 const items=Object.keys(power)
 function enableAudio(){
-  if(muted||!window.AudioContext)return
-  audio??=new AudioContext()
-  if(audio.state==='suspended')audio.resume()
+  if(muted)return
+  const Context=window.AudioContext||window.webkitAudioContext
+  if(Context)try{
+    audio??=new Context()
+    if(audio.state==='suspended'||audio.state==='interrupted')audio.resume().catch(()=>{})
+  }catch{ /* Still allow native music and intro playback. */ }
   soundtrack.unlock(audio)
-  bank??=soundBank(audio)
+  if(audio&&!bank)try{bank=soundBank(audio)}catch(e){console.warn('Effects unavailable',e)}
 }
 $('best').textContent=amount(best)
 let cityId=recall('bolaCity')
@@ -109,15 +120,18 @@ $('chooseCity').onclick=()=>{
   })
 }
 function beep(hz,end,len=.11){
-  if(muted||!window.AudioContext)return
-  enableAudio()
+  if(muted)return
+  if(!audio)enableAudio()
+  if(!audio||audio.state!=='running')return
   const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime
   o.type='triangle';o.frequency.value=hz;o.frequency.exponentialRampToValueAtTime(end,t+len)
   v.gain.value=opening.open?.045:.12;v.gain.exponentialRampToValueAtTime(.001,t+len)
   o.connect(v).connect(audio.destination);o.start();o.stop(t+len)
 }
 $('audio').onclick=()=>{
-  muted=!muted;$('audio').setAttribute('aria-pressed',String(!muted));radio.mute(muted);soundtrack.mute(muted);if(muted)bank?.stop()
+  muted=!muted;$('audio').setAttribute('aria-pressed',String(!muted));radio.mute(muted);soundtrack.mute(muted)
+  if(muted)bank?.stop()
+  else enableAudio()
   $('audio').querySelector('use').setAttribute('href',muted?'#silent':'#sound');beep(330,690)
 }
 function modal(title,html,buttons){
@@ -145,7 +159,7 @@ $('help').onclick=()=>modal('How to play',`
     <dl>
       <dt>Move</dt><dd>← → or A / D <span>Swipe sideways</span></dd>
       <dt>Jump / recover</dt><dd>↑ or W <span>Swipe up</span></dd>
-      <dt>Throw / spit</dt><dd>Space <span>Swipe down</span></dd>
+      <dt>Throw / spit</dt><dd>Space <span>Tap the street</span></dd>
       <dt>Counter</dt><dd>2 hits <span>During speech</span></dd>
     </dl>
     <details><summary>Rice and vehicles</summary>
@@ -234,10 +248,10 @@ async function prepare(next,withIntro=false){
   const intro=withIntro?playIntro():null
   if(!draw){
     try{
-      sceneReady??=import('./scene.js').then(module=>module.build(canvas))
+      sceneReady??=createView(canvas)
       draw=await sceneReady
     }
-    catch(e){sceneReady=null;if(opening.open)$('skipIntro').click();console.error(e);modal('Graphics unavailable','<p>Enable WebGL 2 and hardware acceleration in your browser, then reload.</p>',[['Back',home]]);return}
+    catch(e){sceneReady=null;if(opening.open)$('skipIntro').click();console.error(e);modal('Graphics unavailable','<p>Close unused tabs and reload the game in your browser.</p>',[['Reload',()=>location.reload(),'primary'],['Back',home]]);return}
     if(!panel.open)return
   }
   // Warm the shaders behind the poster before the camera swings into the race.
@@ -382,7 +396,14 @@ function stop(){
   paused=!ws
   if(paused){cancelAnimationFrame(raf);soundtrack.phase('paused');bank?.stopTalk();radio.duck(false)}
   const index=cityOf(s.seed)
-  modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'<p>'+cities[index].name+' · '+cities[index].route+'<br>'+Math.floor(s.players[0].d)+' / '+cityGoal(index)+' m ★</p>',[['Continue',resume,'primary'],['Quit to menu',home]])
+  modal(ws?'Leave chase?':'Paused',ws?'<p>The team keeps running.</p>':'<p>'+cities[index].name+' · '+cities[index].route+'<br>'+Math.floor(s.players[0].d)+' / '+cityGoal(index)+' m ★</p>',[
+    ['Continue',resume,'primary'],
+    [muted?'Turn sound on':'Mute sound',e=>{
+      $('audio').click()
+      e.currentTarget.textContent=muted?'Turn sound on':'Mute sound'
+    }],
+    ['Quit to menu',home]
+  ])
 }
 function resume(){soundtrack.phase('chase');panel.close();if(paused)raf=requestAnimationFrame(loop);paused=false;last=performance.now()}
 $('pause').onclick=stop
@@ -575,10 +596,8 @@ function loop(now){
   const opacity=p.cool>0?'0.64':'1'
   if($('throw').style.opacity!==opacity)$('throw').style.opacity=opacity
   if(hud.classList.contains('swiping')){
-    const up=ready?'↑ Recover':'↑ Jump'
-    const down='↓ '+(p.item||'Spit')+(p.cool>0?' · '+p.cool.toFixed(1)+'s':'')
-    if($('swipeUp').textContent!==up)$('swipeUp').textContent=up
-    if($('swipeDown').textContent!==down)$('swipeDown').textContent=down
+    writeHud('swipeUp',ready?'↑ Recover':'↑ Jump')
+    writeHud('tapThrow',p.cool>0?'Ready in '+p.cool.toFixed(1)+'s':p.item?'Tap to throw '+p.item:'Tap to spit')
   }
   if(s.end||p.fallen){
     if(p.fallen&&s.t+extra-p.fallTime<1.45)return
