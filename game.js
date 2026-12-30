@@ -171,6 +171,12 @@ $('help').onclick=()=>modal('How to play',`
       <p><b>Damage</b> · ${items.map(k=>k+' '+power[k]).join(' · ')}</p>
       <p>Land two hits while he speaks to counter automatically and earn double cash for ten seconds.</p>
     </details>
+    <details><summary>Sound credits</summary>
+      <p>“Seriously?”, “Really?” and “Yes!” are trimmed, levelled excerpts from
+      <a href="https://commons.wikimedia.org/wiki/File:Mr_Macaroni_Skit_for_Yoruba_Wikipedia_Video.webm" target="_blank" rel="noopener noreferrer">Mr Macaroni’s skit for Yoruba Wikipedia</a>.
+      Credit goes to the Yoruba Wikimedians User Group. The original and edited clips are available under
+      <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>. No endorsement is implied.</p>
+    </details>
     <small>Fictional political satire</small>
   </div>`,[['Choose a runner',()=>chooseRunner()],['Got it',home,'primary']])
 $('crew').onclick=()=>modal('Socials',`
@@ -536,6 +542,11 @@ function loop(now){
       if(!muted)bank?.grab()
     }
   }
+  const missed=p.result&&!p.result.amount&&p.result.t!==previous.result?.t
+  if(!muted&&!s.end&&!p.fallen){
+    if(s.wrecks>previous.wrecks)bank?.crowd(true)
+    else if(missed)bank?.crowd()
+  }
   const duck=!!bank?.speaking
   soundtrack.duck(duck)
   radio.duck(duck)
@@ -550,8 +561,8 @@ function loop(now){
   if(p.bumps>previous.bumps)say(p.fallen?'Down!':'Last chance!',160,55)
   if(p.crash&&p.crash.t!==previous.crash?.t&&!muted)bank?.cue(p.crash.type,.62)
   if(p.jump&&!previous.jump)beep(220,620)
-  if(p.shot&&!previous.shot)beep(480,95)
-  if(p.result&&!p.result.amount&&p.result.t!==previous.result?.t)say('Miss! Match his lane',130,65)
+  if(p.shot&&!previous.shot&&!muted)bank?.cue('Throw',.37)
+  if(missed)say('Miss! Match his lane',130,65)
   if(s.t>=notice||s.t<0)writeHud('toast','')
   const target=(Math.floor(s.cash/upgradeCash)+1)*upgradeCash
   const upgraded=s.ride>previous.ride||s.escort>previous.escort
@@ -571,7 +582,7 @@ function loop(now){
   const ready=p.recover>0&&p.stun<.55&&p.slow<1.53
   if(!muted){
     if(s.rice&&s.rice.t!==previous.riceTime)bank?.cue('Dash',.31)
-    if(upgraded)bank?.cue('Motor')
+    if(upgraded){bank?.cue('Motor');if(!duck)bank?.cue('Horn',.31)}
     if(p.boost>1.5&&previous.ready)bank?.cue('Dash')
     if(!p.jump&&!p.stun&&Math.floor(p.stride*4)!==Math.floor(previous.stride*4))bank?.cue('Step',.12)
   }

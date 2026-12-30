@@ -1,4 +1,4 @@
-import {taunts,updateTaunt,reactions} from './taunts.js'
+import {taunts,updateTaunt,reactions,crowd,responseFor} from './taunts.js'
 import {power} from './sim.js'
 export const hitDuration=.44
 
@@ -78,6 +78,15 @@ export function foley(type,rate=32000){
     case 'Trip':
       noise(0,.32,.82,2700);tone(.02,190,47,.23,.6);noise(.145,.26,.68,1300)
       break
+    case 'Throw':
+      for(let j=0;j<6;j++)noise(.018*j,.075,.09+.4*Math.sin(j*.6),1300+j*880,420)
+      tone(.012,510,118,.14,.12)
+      break
+    case 'Horn':
+      for(const t of [0,.15])for(const f of [389,489]){
+        tone(t,f+12,f,t?.4:.23,.32);tone(t,2*f,2*f,.19,.09)
+      }
+      break
     case 'Dash':
       for(let i=0;i<8;i++)noise(i*.026,.22,.11+i*.05,900+700*i)
       break
@@ -106,7 +115,7 @@ export function soundBank(ctx){
   lowCut.type='highpass';lowCut.frequency.value=90
   presence.type='peaking';presence.frequency.value=2600;presence.Q.value=.85;presence.gain.value=2.5
   speech.connect(lowCut).connect(presence).connect(bus)
-  for(const type of [...Object.keys(power),'Snatch','Dash','Rice','Bus','Fence','Trip','Step','Motor']){
+  for(const type of [...Object.keys(power),'Snatch','Dash','Rice','Bus','Fence','Trip','Step','Motor','Throw','Horn']){
     const samples=foley(type)
     bank[type]=ctx.createBuffer(1,samples.length,32000)
     bank[type].copyToChannel(samples,0)
@@ -119,23 +128,27 @@ export function soundBank(ctx){
       const response=await fetch('/'+file,{signal:globalThis.AbortSignal?.timeout?.(12000)})
       if(!response.ok)throw Error('Audio unavailable')
       const clip=await ctx.decodeAudioData(await response.arrayBuffer())
-      if(reactions.includes(file)){bank[file]=clip;return}
+      if(reactions.includes(file)||crowd.includes(file)){bank[file]=clip;return}
       if(clips.size>=6)clips.delete(clips.keys().next().value)
       clips.set(file,clip)
     }catch{failed.set(file,Date.now()+15000)}
     finally{pending.delete(file)}
   }
   reactions.forEach(load)
+  crowd.forEach(load)
   let prepared
   let speaker,replying=false
   function stopTalk(){speaker?.stop();speaker=null;replying=false}
   let voiceEnd=0,previousHit=-1,variation=0
+  let spectator,missIndex=0,quietUntil=0
+  function hush(){spectator?.stop();spectator=null}
   function play(key,volume,delay=0){
     if(!bank[key])return
     const src=ctx.createBufferSource(),gain=ctx.createGain()
     gain.gain.value=volume;src.buffer=bank[key]
     src.connect(gain).connect(bus);active.add(src);src.onended=()=>active.delete(src)
     src.start(ctx.currentTime+delay)
+    return src
   }
   return {
     prepare(s){
@@ -146,7 +159,7 @@ export function soundBank(ctx){
       updateTaunt(copy)
       const line=taunts[copy.talk.index]
       load(line.file)
-      load(copy.talk.alternate?line.alternate.replyFile:line.replyFile)
+      load(responseFor(copy.talk).replyFile)
     },
     stopTalk,
     talk(file,offset,reply=false){
@@ -154,6 +167,7 @@ export function soundBank(ctx){
       if(!clip){load(file);return false}
       if(offset>=clip.duration)return false
       if(speaker?.buffer!==clip){
+        hush()
         stopTalk()
         replying=reply
         speaker=ctx.createBufferSource()
@@ -163,8 +177,21 @@ export function soundBank(ctx){
       }
       return true
     },
-    get speaking(){return !!speaker||ctx.currentTime<voiceEnd},
+    get speaking(){return !!speaker||!!spectator||ctx.currentTime<voiceEnd},
+    crowd(wreck=false){
+      const now=ctx.currentTime
+      if(speaker||(!wreck&&(spectator||now<quietUntil||now<voiceEnd)))return
+      const file=crowd[wreck?2:missIndex%2]
+      if(!bank[file]){load(file);return}
+      if(!wreck)missIndex++
+      hush()
+      // Give the hit cry priority when the vehicle breaks.
+      const src=spectator=play(file,.82,Math.max(0,voiceEnd-now))
+      src.onended=()=>{active.delete(src);if(spectator===src)spectator=null}
+      quietUntil=now+5
+    },
     hit(type){
+      hush()
       const now=ctx.currentTime
       play(type,(now-previousHit<.07?.13:.31)*(type==='Spit'?.8:1))
       previousHit=now
@@ -185,10 +212,10 @@ export function soundBank(ctx){
     cue(type,volume=.45){play(type,volume)},
     grab(){play('Snatch',.55)},
     stop(){
-      stopTalk();for(const src of active)src.stop()
+      stopTalk();hush();for(const src of active)src.stop()
       speech.gain.cancelScheduledValues(ctx.currentTime)
       speech.gain.setValueAtTime(1,ctx.currentTime)
-      voiceEnd=0;previousHit=-1
+      voiceEnd=quietUntil=0;previousHit=-1
     }
   }
 }

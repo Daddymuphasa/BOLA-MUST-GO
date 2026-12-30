@@ -206,6 +206,7 @@ body:has(#opening.countdown) #call{top:68%;font-size:min(20vw,15vh)}
 #panel button.primary:focus-visible{outline-offset:2px}
 .guide{text-align:left}
 .guide p{font:16px/1.4 Bar}
+.guide a{color:#91dac1;text-underline-offset:3px}
 .guide dl{display:grid;grid-template-columns:auto 1fr;align-items:baseline;font:18px Cond;text-transform:uppercase}
 .guide dt,.guide dd{padding:9px 0;margin:0;border-bottom:1px solid #fff2}
 .guide dt{color:#ffcf22}

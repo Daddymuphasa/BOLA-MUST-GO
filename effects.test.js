@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {soundBank} from './effects.js'
-import {taunts,reactions,replyDelay} from './taunts.js'
+import {taunts,reactions,replyDelay,crowd} from './taunts.js'
 
 test('hit shouts rotate, share simultaneous impacts and leave the comeback clear',async t=>{
   const starts=[],levels=[]
@@ -35,4 +35,21 @@ test('hit shouts rotate, share simultaneous impacts and leave the comeback clear
   assert.equal(bank.speaking,false)
   bank.hit('Spit')
   assert.deepEqual(cries().map(([file])=>file),reactions)
+  bank.stop()
+  const spectators=()=>starts.filter(([file])=>crowd.includes(file))
+  bank.crowd()
+  bank.hit('Egg')
+  ctx.currentTime+=1
+  bank.crowd()
+  assert.equal(spectators().length,1)
+  ctx.currentTime+=5
+  bank.crowd()
+  bank.talk(q.file,0)
+  bank.crowd(true)
+  assert.equal(spectators().length,2)
+  bank.stopTalk()
+  bank.hit('Brick')
+  bank.crowd(true)
+  assert.deepEqual(spectators().map(([file])=>file),crowd)
+  assert.ok(spectators()[2][1]>ctx.currentTime+.46)
 })

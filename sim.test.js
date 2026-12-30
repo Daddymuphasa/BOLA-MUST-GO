@@ -56,6 +56,10 @@ test('recorded challenges leave room for the hit cry before the comeback and nev
     }
     assert.equal(dialogue(talk,0,talk.end).line,'')
     assert.ok(statSync(new URL(q.replyFile,import.meta.url)).size>0)
+    const banter={...talk,banter:true}
+    assert.ok(statSync(new URL(q.banter.replyFile,import.meta.url)).size>0)
+    assert.deepEqual(dialogue(banter,early,start),{file:q.banter.replyFile,offset:0,line:q.banter.reply})
+    assert.equal(dialogue(banter,early,start+q.banter.replySeconds+.01).line,'')
     if(q.alternate){
       const alt={...talk,alternate:true}
       assert.ok(statSync(new URL(q.alternate.replyFile,import.meta.url)).size>0)
@@ -72,12 +76,12 @@ test('recorded challenges leave room for the hit cry before the comeback and nev
 })
 test('all damage values and impact sounds are distinct and finite',()=>{
   assert.equal(new Set(Object.values(power)).size,6)
-  const signals=[...Object.keys(power),'Rice','Bus','Fence'].map(type=>foley(type))
+  const signals=[...Object.keys(power),'Rice','Bus','Fence','Throw','Horn'].map(type=>foley(type))
   for(let samples of signals){
     assert.ok(samples.every(x=>Number.isFinite(x)&&Math.abs(x)<=1))
     assert.ok(samples.some(x=>Math.abs(x)>.3))
   }
-  assert.equal(new Set(signals.map(a=>a.reduce((v,n)=>v+n*n,0))).size,9)
+  assert.equal(new Set(signals.map(a=>a.reduce((v,n)=>v+n*n,0))).size,signals.length)
 })
 test('off-lane brick drops 16k and he takes back 4k only once',()=>{
   const s=create([1]),p=s.players[0];s.t=0;s.boss=1;p.item='Brick'

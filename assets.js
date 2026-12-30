@@ -1,4 +1,4 @@
-import {taunts,reactions} from './taunts.js'
+import {taunts,reactions,crowd} from './taunts.js'
 import {readFileSync} from 'node:fs'
 import {normalizeFeed} from './bulletins.js'
 
@@ -21,8 +21,9 @@ for(const item of normalizeFeed(JSON.parse(readFileSync(new URL('./broadcast/pla
   files.set(item.src,item.src.slice(1))
 for(const name of ['ranks.html','ranks.css','ranks.js'])files.set('/'+name,name)
 for(const name of ['account.html','admin.html','account.css','account.js','client.js'])files.set('/'+name,name)
-for(const {file,replyFile,alternate} of taunts){
-  for(const name of [file,replyFile,alternate?.replyFile])if(name)files.set('/'+name,name)
+for(const name of crowd)files.set('/'+name,name)
+for(const {file,replyFile,alternate,banter} of taunts){
+  for(const name of [file,replyFile,alternate?.replyFile,banter.replyFile])if(name)files.set('/'+name,name)
 }
 for(const name of ['three.module.min.js','three.core.min.js'])files.set('/'+name,'node_modules/three/build/'+name)
 for(const [font,w] of [['bangers',400],['barlow',700],['barlow-condensed',800]])
