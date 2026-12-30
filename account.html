@@ -6,20 +6,21 @@
 <header><a href="/">‹ Back to game</a><a href="/admin.html" id="admin" hidden>Admin portal ↗</a></header>
 <main>
 <small>Bola Must Go! / Player account</small>
-<h1 id="title">Save your runs</h1>
+<h1 id="title">Save your <em>runs!</em></h1>
 <p id="status" role="status">Checking your session…</p>
 <section id="signin" hidden>
   <div id="google" aria-live="polite">Loading Google sign-in…</div>
-  <div id="googleHelp" hidden>
+  <button type="button" class="wallet-preview" disabled>
+    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20 8V6H5a2 2 0 0 1 0-4h12v4M3 4v15a2 2 0 0 0 2 2h15v-5"/><path d="M22 10h-6a2.5 2.5 0 0 0 0 5h6z"/></svg>
+    Wallet Connect <span>Coming soon</span>
+  </button>
+  <a href="/">Continue as guest →</a>
+  <details id="googleHelp" hidden>
+    <summary>Having trouble signing in?</summary>
     <a id="googleMode" href="/account.html?google=popup">Try a Google popup instead</a>
     <p>Inside another app? <button type="button" id="copyAccount">Copy sign-in link</button> and open it in your browser.</p>
-  </div>
-  <div class="divider">Wallet sign-in</div>
-  <button id="ethereum">BNB / Ethereum <span>Connect →</span></button>
-  <button id="solana">Solana <span>Connect →</span></button>
-  <p>Use a wallet browser or extension. Sign a free message only. We never need a seed phrase or token approval.</p>
-  <p>Each sign-in method has a separate profile. We store your public address or verified email and your game results.</p>
-  <a href="/">Continue as guest →</a>
+  </details>
+  <p>We store your verified email and game results when you continue with Google.</p>
 </section>
 <section id="history" hidden>
   <div class="divider">Airdrop wallets · optional</div>

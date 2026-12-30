@@ -88,8 +88,7 @@ async function snapshot(){
 }
 async function signIn(clientId){
   $('signin').hidden=false
-  status('New here? Continue with Google to create your profile and save your scores.')
-  for(const provider of ['ethereum','solana'])$(provider).onclick=()=>wallet(provider)
+  status('Sign up or sign in with Google to save your scores.')
   if(!clientId){$('google').textContent='Google sign-in is awaiting setup.';return}
   const box=$('google')
   let loading
@@ -117,6 +116,7 @@ async function signIn(clientId){
   }
   function retry(message){
     ready()
+    $('googleHelp').open=true
     const button=el('button','Retry Google sign-in')
     button.onclick=()=>location.reload()
     box.replaceChildren(el('p',message),button)
